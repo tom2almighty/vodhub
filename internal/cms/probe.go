@@ -11,7 +11,7 @@ import (
 
 const (
 	realProbeQuery       = "庆余年"
-	impossibleProbeQuery = "不存在的片名xyz987654"
+	impossibleProbeQuery = "zzxqkv9876543210"
 )
 
 // Probe verifies reachability and real search support using the exact same
@@ -47,7 +47,7 @@ func (c *Client) Probe(ctx context.Context, src store.VideoSource) store.ProbeIn
 	realMatched := FilterRelevant(realItems, realProbeQuery)
 	randItems, _ := c.SearchSourceRaw(ctx, impossibleProbeQuery, probeSrc, 0)
 
-	if len(randItems) >= 5 {
+	if len(randItems) >= 5 && (len(realMatched) == 0 || hasHighResultOverlap(realItems, randItems)) {
 		return store.ProbeInfo{
 			Status:    store.ProbeFakeSearch,
 			LatencyMs: &latency,
@@ -65,7 +65,7 @@ func (c *Client) Probe(ctx context.Context, src store.VideoSource) store.ProbeIn
 		}
 	}
 
-	if len(realItems) == 0 {
+	if len(realMatched) == 0 {
 		return store.ProbeInfo{
 			Status:    store.ProbeEmpty,
 			LatencyMs: &latency,
@@ -80,6 +80,42 @@ func (c *Client) Probe(ctx context.Context, src store.VideoSource) store.ProbeIn
 		Message:   fmt.Sprintf("搜索正常（命中 %d/%d 条）", len(realMatched), len(realItems)),
 		CheckedAt: checkedAt,
 	}
+}
+
+func hasHighResultOverlap(a, b []SearchResult) bool {
+	setA := make(map[string]struct{}, len(a))
+	for _, it := range a {
+		key := strings.TrimSpace(it.ID)
+		if key == "" {
+			key = strings.TrimSpace(it.Title)
+		}
+		if key != "" {
+			setA[key] = struct{}{}
+		}
+	}
+
+	setB := make(map[string]struct{}, len(b))
+	for _, it := range b {
+		key := strings.TrimSpace(it.ID)
+		if key == "" {
+			key = strings.TrimSpace(it.Title)
+		}
+		if key != "" {
+			setB[key] = struct{}{}
+		}
+	}
+
+	if len(setA) == 0 || len(setB) == 0 {
+		return false
+	}
+
+	overlap := 0
+	for k := range setA {
+		if _, ok := setB[k]; ok {
+			overlap++
+		}
+	}
+	return overlap*2 >= max(len(setA), len(setB))
 }
 
 func simplifyProbeError(err error) string {
