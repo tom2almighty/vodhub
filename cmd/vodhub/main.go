@@ -17,6 +17,7 @@ import (
 	"vodhub/internal/douban"
 	"vodhub/internal/proxy"
 	"vodhub/internal/server"
+	"vodhub/internal/shortdrama"
 	"vodhub/internal/store"
 	"vodhub/web"
 )
@@ -46,9 +47,10 @@ func main() {
 
 	authSvc := auth.NewService(cfg.AdminPassword, cfg.AccessPassword, cfg.AuthSecret, cfg.AuthTokenTTL)
 	doubanSvc := douban.NewService(cmsClient.DirectHTTPClient())
+	shortDramaSvc := shortdrama.NewService(cmsClient.DirectHTTPClient(), cmsClient.ProxyHTTPClient())
 	imgProxy := proxy.NewImageProxy(cfg.ImageProxyAllowedHosts)
 
-	srv := server.New(cfg, logger, authSvc, srcStore, cmsClient, doubanSvc, imgProxy, web.DistFS())
+	srv := server.New(cfg, logger, authSvc, srcStore, cmsClient, doubanSvc, shortDramaSvc, imgProxy, web.DistFS())
 
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

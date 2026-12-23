@@ -106,6 +106,12 @@ type Client struct {
 	hasProxy      bool
 	concurrency   int
 	searchTimeout time.Duration
+
+	catMu         sync.Mutex
+	classCache    map[string]classCacheEntry
+	classInflight map[string]*classInflightCall
+	pageCache     map[string]pageCacheEntry
+	pageInflight  map[string]*pageInflightCall
 }
 
 func NewClient(concurrency int, searchTimeout time.Duration, upstreamProxy string) *Client {
@@ -122,6 +128,10 @@ func NewClient(concurrency int, searchTimeout time.Duration, upstreamProxy strin
 		directClient:  &http.Client{Transport: directTransport},
 		concurrency:   max(1, concurrency),
 		searchTimeout: searchTimeout,
+		classCache:    make(map[string]classCacheEntry),
+		classInflight: make(map[string]*classInflightCall),
+		pageCache:     make(map[string]pageCacheEntry),
+		pageInflight:  make(map[string]*pageInflightCall),
 	}
 
 	if proxyTransport, ok := buildProxyTransport(upstreamProxy); ok {
@@ -138,6 +148,10 @@ func (c *Client) HasUpstreamProxy() bool {
 
 func (c *Client) DirectHTTPClient() *http.Client {
 	return c.directClient
+}
+
+func (c *Client) ProxyHTTPClient() *http.Client {
+	return c.proxyClient
 }
 
 func (c *Client) HTTPClient(useProxy bool) *http.Client {

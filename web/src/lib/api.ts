@@ -2,6 +2,8 @@ import { authFetch } from './auth';
 import { getExcludedSourceIds, getIncludedSourceIds } from './sourcePrefs';
 import type {
   AdminSourcesPayload,
+  CMSCatalogPage,
+  CMSCatalogSource,
   DoubanCategories,
   DoubanCategoryResult,
   DoubanKind,
@@ -10,6 +12,8 @@ import type {
   ProbeInfo,
   RecommendationHomeResult,
   SearchResult,
+  ShortDramaChannel,
+  ShortDramaListResult,
   SiteConfig,
   SourceOption,
   SourceSubscription,
@@ -345,4 +349,46 @@ export async function fetchRecommendations(
   signal?: AbortSignal,
 ): Promise<RecommendationHomeResult> {
   return apiJson<RecommendationHomeResult>('/api/recommendations', { signal });
+}
+
+// ===== short drama (Hongguo discovery + CMS catalog) =====
+
+export async function fetchShortDramaChannels(signal?: AbortSignal): Promise<ShortDramaChannel[]> {
+  const data = await apiJson<{ channels?: ShortDramaChannel[] }>('/api/short-drama/channels', {
+    signal,
+  });
+  return data.channels || [];
+}
+
+export async function fetchShortDramaList(
+  params: { channel: string; genre?: string; page?: number },
+  signal?: AbortSignal,
+): Promise<ShortDramaListResult> {
+  const search = new URLSearchParams({
+    channel: params.channel,
+    page: String(params.page ?? 1),
+  });
+  if (params.genre) search.set('genre', params.genre);
+  return apiJson<ShortDramaListResult>(`/api/short-drama/list?${search.toString()}`, { signal });
+}
+
+export async function fetchCMSShortDramaSources(signal?: AbortSignal): Promise<CMSCatalogSource[]> {
+  const override = sourceOverrideQuery().replace(/^&/, '');
+  const url = override
+    ? `/api/cms/short-drama/sources?${override}`
+    : '/api/cms/short-drama/sources';
+  const data = await apiJson<{ sources?: CMSCatalogSource[] }>(url, { signal });
+  return data.sources || [];
+}
+
+export async function fetchCMSShortDramaItems(
+  params: { source: string; category?: string; page?: number },
+  signal?: AbortSignal,
+): Promise<CMSCatalogPage> {
+  const search = new URLSearchParams({
+    source: params.source,
+    page: String(params.page ?? 1),
+  });
+  if (params.category) search.set('category', params.category);
+  return apiJson<CMSCatalogPage>(`/api/cms/short-drama/items?${search.toString()}`, { signal });
 }

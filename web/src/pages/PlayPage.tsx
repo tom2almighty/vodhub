@@ -1,20 +1,30 @@
-import { ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PlaybackPanel } from '@/components/PlaybackPanel';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { fetchSourceDetail } from '@/lib/api';
 import { getAllPlayRecords, savePlayRecord } from '@/lib/storage';
 import type { PlaySessionResponse, SearchResult } from '@/lib/types';
-import { generateStorageKey } from '@/lib/utils';
+import { cn, generateStorageKey, stripDescriptionHtml } from '@/lib/utils';
 
 const VideoPlayer = lazy(() =>
   import('@/components/media/VideoPlayer').then((m) => ({ default: m.VideoPlayer })),
 );
 
 const SESSION_KEY = 'vodhub_play_session';
+const THEATER_KEY = 'vodhub_theater_mode';
 const PROGRESS_SAVE_INTERVAL_MS = 5000;
 const PROGRESS_RESUME_THRESHOLD_S = 5;
 
@@ -24,6 +34,14 @@ interface SnapshotState {
   index: number;
   time: number;
   total: number;
+}
+
+function readTheaterPref(): boolean {
+  try {
+    return localStorage.getItem(THEATER_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function PlayerLoading() {
@@ -47,6 +65,9 @@ export default function PlayPage() {
   const [availableSources, setAvailableSources] = useState<SearchResult[]>([]);
   const [switching, setSwitching] = useState(false);
   const [startTime, setStartTime] = useState(0);
+  const [theaterMode, setTheaterMode] = useState<boolean>(readTheaterPref);
+  const [isPortrait, setIsPortrait] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
 
   const initialized = useRef(false);
   const snapshotRef = useRef<SnapshotState>({ source: '', id: '', index: 0, time: 0, total: 0 });
@@ -60,10 +81,36 @@ export default function PlayPage() {
     metaRef.current = { title, year, detail };
   }, [title, year, detail]);
 
+  useEffect(() => {
+    if (!currentSource && !currentId) return;
+    setIsPortrait(false);
+    setDescExpanded(false);
+  }, [currentSource, currentId]);
+
+  const toggleTheaterMode = useCallback(() => {
+    setTheaterMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(THEATER_KEY, next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
   const videoUrl = useMemo(() => {
     if (!detail?.episodes?.length) return '';
     return detail.episodes[episodeIndex] || detail.episodes[0] || '';
   }, [detail, episodeIndex]);
+
+  const cleanDesc = useMemo(
+    () => (detail?.desc ? stripDescriptionHtml(detail.desc) : ''),
+    [detail],
+  );
+  const totalEpisodes = detail?.episodes?.length || 0;
+  const displayYear = detail?.year || year;
+  const currentEpisodeTitle = detail?.episodes_titles?.[episodeIndex];
 
   const persistProgress = useCallback((force = false) => {
     const s = snapshotRef.current;
@@ -162,6 +209,10 @@ export default function PlayPage() {
     setSwitching(false);
   }, []);
 
+  const handleAspectChange = useCallback((info: { isPortrait: boolean }) => {
+    setIsPortrait(info.isPortrait);
+  }, []);
+
   const handleEnded = useCallback(() => {
     const total = snapshotRef.current.total || 0;
     if (total > 0) {
@@ -255,45 +306,170 @@ export default function PlayPage() {
   }
 
   const playerKey = `${currentSource}+${currentId}+${episodeIndex}`;
+  const hasPrev = episodeIndex > 0;
+  const hasNext = episodeIndex < totalEpisodes - 1;
 
-  return (
-    <div className="app-page">
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div
-          className="relative overflow-hidden rounded-lg border border-border bg-foreground shadow-lg dark:bg-background"
-          style={{ aspectRatio: '16 / 9' }}
-        >
-          <div className="absolute inset-0 bg-foreground dark:bg-background">
-            {videoUrl && (
-              <Suspense fallback={<PlayerLoading />}>
-                <VideoPlayer
-                  key={playerKey}
-                  src={videoUrl}
-                  poster={cover}
-                  startTime={startTime}
-                  title={title}
-                  onTimeUpdate={handleTimeUpdate}
-                  onEnded={handleEnded}
-                  onCanPlay={handleCanPlay}
-                  onPause={handlePause}
-                  onError={(err) => console.error('播放器错误', err)}
-                />
-              </Suspense>
-            )}
-          </div>
-          {switching && (
-            <div className="absolute inset-0 flex items-center justify-center bg-foreground/80 backdrop-blur-sm dark:bg-background/80">
-              <div className="flex items-center gap-2 text-sm text-background dark:text-foreground">
-                <Spinner className="text-background dark:text-foreground" />
-                切换中
-              </div>
-            </div>
+  const mediaBar = (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold tracking-tight md:text-xl">{title}</h1>
+          {currentEpisodeTitle && (
+            <p className="mt-1 text-xs text-muted-foreground md:text-sm">
+              正在播放 · {currentEpisodeTitle}
+            </p>
           )}
         </div>
 
-        <aside className="min-h-0 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100svh-7rem)] lg:flex-col">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {totalEpisodes > 1 && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasPrev}
+                onClick={() => handleEpisodeChange(episodeIndex)}
+                className="h-8 gap-1 px-2.5 text-xs"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                上一集
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasNext}
+                onClick={() => handleEpisodeChange(episodeIndex + 2)}
+                className="h-8 gap-1 px-2.5 text-xs"
+              >
+                下一集
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
+          <Button
+            type="button"
+            variant={theaterMode ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={toggleTheaterMode}
+            className="hidden h-8 gap-1 px-2.5 text-xs lg:inline-flex"
+            aria-pressed={theaterMode}
+          >
+            {theaterMode ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" />
+                退出宽屏
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" />
+                宽屏
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {detail?.score && (
+          <Badge className="h-auto bg-warning font-semibold text-warning-foreground hover:bg-warning">
+            {detail.score}
+          </Badge>
+        )}
+        {detail?.type_name && <Badge variant="default">{detail.type_name}</Badge>}
+        {displayYear && displayYear !== 'unknown' && (
+          <Badge variant="secondary">{displayYear}</Badge>
+        )}
+        {detail?.area && <Badge variant="secondary">{detail.area}</Badge>}
+        {detail?.remark && <Badge variant="secondary">{detail.remark}</Badge>}
+        {detail?.source_name && <Badge variant="outline">{detail.source_name}</Badge>}
+        {isPortrait && <Badge variant="outline">竖屏</Badge>}
+      </div>
+
+      {cleanDesc && (
+        <div className="mt-3 border-t border-border pt-3">
+          <p
+            className={cn(
+              'whitespace-pre-line text-sm leading-6 text-muted-foreground',
+              !descExpanded && 'line-clamp-2',
+            )}
+          >
+            {cleanDesc}
+          </p>
+          {cleanDesc.length > 90 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDescExpanded((v) => !v)}
+              className="mt-1 h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              {descExpanded ? (
+                <>
+                  收起 <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  展开简介 <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              )}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const playerBox = (
+    <div
+      className={cn(
+        'relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-foreground shadow-lg dark:bg-background',
+        isPortrait ? 'aspect-[9/14] max-h-[72svh]' : 'aspect-video',
+        theaterMode
+          ? 'lg:aspect-auto lg:h-[calc(100svh-9rem)] lg:min-h-[540px] lg:max-h-[900px]'
+          : 'lg:aspect-auto lg:h-[calc(100svh-10.5rem)] lg:min-h-[500px] lg:max-h-[820px]',
+      )}
+    >
+      <div className="absolute inset-0 bg-foreground dark:bg-background">
+        {videoUrl && (
+          <Suspense fallback={<PlayerLoading />}>
+            <VideoPlayer
+              key={playerKey}
+              src={videoUrl}
+              poster={cover}
+              startTime={startTime}
+              title={title}
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={handleEnded}
+              onCanPlay={handleCanPlay}
+              onPause={handlePause}
+              onAspectChange={handleAspectChange}
+              onError={(err) => console.error('播放器错误', err)}
+            />
+          </Suspense>
+        )}
+      </div>
+      {switching && (
+        <div className="absolute inset-0 flex items-center justify-center bg-foreground/80 backdrop-blur-sm dark:bg-background/80">
+          <div className="flex items-center gap-2 text-sm text-background dark:text-foreground">
+            <Spinner className="text-background dark:text-foreground" />
+            切换中
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-[1680px] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-5 md:pb-8 lg:px-6">
+      {theaterMode ? (
+        <div className="space-y-4">
+          {playerBox}
+          {mediaBar}
           <PlaybackPanel
-            totalEpisodes={detail?.episodes?.length || 0}
+            title={title}
+            totalEpisodes={totalEpisodes}
             episodesTitles={detail?.episodes_titles || []}
             episodeValue={episodeIndex + 1}
             onEpisodeChange={handleEpisodeChange}
@@ -301,20 +477,31 @@ export default function PlayPage() {
             currentId={currentId}
             availableSources={availableSources}
             onSourceChange={handleSourceChange}
-            info={{
-              title,
-              year: detail?.year || year,
-              score: detail?.score,
-              currentEpisodeTitle: detail?.episodes_titles?.[episodeIndex],
-              typeName: detail?.type_name,
-              area: detail?.area,
-              remark: detail?.remark,
-              sourceName: detail?.source_name,
-              desc: detail?.desc,
-            }}
+            className="max-h-96"
           />
-        </aside>
-      </div>
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_336px] lg:items-start">
+          <div className="min-w-0 space-y-4">
+            {playerBox}
+            {mediaBar}
+          </div>
+
+          <aside className="flex min-h-0 flex-col lg:sticky lg:top-16 lg:h-[calc(100svh-10.5rem)] lg:min-h-[500px] lg:max-h-[820px]">
+            <PlaybackPanel
+              title={title}
+              totalEpisodes={totalEpisodes}
+              episodesTitles={detail?.episodes_titles || []}
+              episodeValue={episodeIndex + 1}
+              onEpisodeChange={handleEpisodeChange}
+              currentSource={currentSource}
+              currentId={currentId}
+              availableSources={availableSources}
+              onSourceChange={handleSourceChange}
+            />
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

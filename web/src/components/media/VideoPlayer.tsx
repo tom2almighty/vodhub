@@ -29,6 +29,7 @@ export interface VideoPlayerProps {
   onCanPlay?: (duration: number) => void;
   onPause?: () => void;
   onError?: (err: unknown) => void;
+  onAspectChange?: (info: { width: number; height: number; isPortrait: boolean }) => void;
 }
 
 function isHlsSource(src: string): boolean {
@@ -45,6 +46,7 @@ export function VideoPlayer({
   onCanPlay,
   onPause,
   onError,
+  onAspectChange,
 }: VideoPlayerProps) {
   const startTimeRef = useRef(startTime ?? 0);
   const resumedRef = useRef(false);
@@ -59,6 +61,18 @@ export function VideoPlayer({
     el.volume = DEFAULT_VOLUME;
     volumeInitRef.current = true;
   }, []);
+
+  const handleLoadedMetadata = useCallback(
+    (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      const video = e.currentTarget;
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (width > 0 && height > 0) {
+        onAspectChange?.({ width, height, isPortrait: height > width * 1.05 });
+      }
+    },
+    [onAspectChange],
+  );
 
   const handleCanPlay = useCallback(
     (e: React.SyntheticEvent<HTMLVideoElement>) => {
@@ -77,9 +91,16 @@ export function VideoPlayer({
           }
         }
       }
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        onAspectChange?.({
+          width: video.videoWidth,
+          height: video.videoHeight,
+          isPortrait: video.videoHeight > video.videoWidth * 1.05,
+        });
+      }
       onCanPlay?.(video.duration);
     },
-    [onCanPlay],
+    [onCanPlay, onAspectChange],
   );
 
   const handleTimeUpdate = useCallback(
@@ -112,6 +133,7 @@ export function VideoPlayer({
     src,
     autoPlay: true,
     playsInline: true,
+    onLoadedMetadata: handleLoadedMetadata,
     onCanPlay: handleCanPlay,
     onTimeUpdate: handleTimeUpdate,
     onPause: handlePause,

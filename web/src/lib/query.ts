@@ -24,6 +24,13 @@ export const queryKeys = {
   recommendations: ['recommendations'] as const,
   douban: (params: { kind: DoubanKind; type: string }) => ['douban', params] as const,
   doubanCategories: ['douban', 'categories'] as const,
+  shortDramaChannels: ['short-drama', 'channels'] as const,
+  shortDramaHome: ['short-drama', 'list', { channel: 'hot-drama', genre: '', page: 1 }] as const,
+  shortDramaList: (params: { channel: string; genre: string }) =>
+    ['short-drama', 'list', params] as const,
+  cmsShortDramaSources: ['cms-short-drama', 'sources'] as const,
+  cmsShortDramaItems: (params: { source: string; category: string }) =>
+    ['cms-short-drama', 'items', params] as const,
   playRecords: ['play-records'] as const,
   searchHistory: ['search-history'] as const,
 };

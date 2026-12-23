@@ -6,6 +6,11 @@ import { PosterRow } from '@/components/media/PosterRow';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRecommendations } from '@/hooks/useDouban';
+import {
+  useCMSShortDramaItems,
+  useCMSShortDramaSources,
+  useShortDramaHome,
+} from '@/hooks/useShortDrama';
 import { useSite } from '@/hooks/useSite';
 import type { DoubanKind, RecommendationItem } from '@/lib/types';
 
@@ -111,6 +116,96 @@ function RecommendationSection({
   );
 }
 
+function ShortDramaHomeSection() {
+  const hongguoQuery = useShortDramaHome();
+  const hongguoItems = hongguoQuery.data?.items ?? [];
+  const needFallback =
+    !hongguoQuery.isLoading && (hongguoQuery.isError || hongguoItems.length === 0);
+
+  const cmsSourcesQuery = useCMSShortDramaSources(needFallback);
+  const firstSource = cmsSourcesQuery.data?.[0];
+  const fallbackCategory = firstSource
+    ? firstSource.isDedicated
+      ? ''
+      : firstSource.categories[0]?.id || ''
+    : '';
+
+  const cmsItemsQuery = useCMSShortDramaItems({
+    source: firstSource?.id || '',
+    category: fallbackCategory,
+    enabled: needFallback && Boolean(firstSource?.id),
+  });
+  const cmsItems = cmsItemsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+
+  const usingCMS = needFallback && cmsItems.length > 0;
+  const isLoading =
+    hongguoQuery.isLoading ||
+    (needFallback &&
+      (cmsSourcesQuery.isLoading || (Boolean(firstSource) && cmsItemsQuery.isLoading)));
+
+  const moreHref = usingCMS ? '/douban?kind=short&mode=cms' : '/douban?kind=short';
+
+  return (
+    <section>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold tracking-tight md:text-xl">热门短剧</h2>
+        <Link
+          to={moreHref}
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          更多 <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+        </Link>
+      </div>
+
+      {isLoading ? (
+        <div className="flex gap-3 overflow-hidden">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="aspect-2/3 w-32 shrink-0 sm:w-44" />
+          ))}
+        </div>
+      ) : hongguoItems.length > 0 ? (
+        <PosterRow label="热门短剧">
+          {hongguoItems.map((item) => (
+            <PosterCard
+              key={item.id}
+              variant="short"
+              title={item.title}
+              poster={item.poster}
+              rank={item.rank}
+              heat={item.heat}
+              remark={item.episodeText}
+              tags={item.tags}
+            />
+          ))}
+        </PosterRow>
+      ) : usingCMS ? (
+        <PosterRow label="热门短剧">
+          {cmsItems.slice(0, 18).map((item) => (
+            <PosterCard
+              key={`${item.source}:${item.id}`}
+              variant="search"
+              title={item.title}
+              poster={item.poster}
+              year={item.year}
+              remark={item.remark}
+              source={item.source}
+              id={item.id}
+              sourceName={item.source_name}
+              episodes={item.episodes?.length}
+            />
+          ))}
+        </PosterRow>
+      ) : (
+        <Empty className="border border-border bg-card py-12">
+          <EmptyHeader>
+            <EmptyTitle>暂无短剧内容</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      )}
+    </section>
+  );
+}
+
 export default function HomePage() {
   const recQuery = useRecommendations();
   const movies = recQuery.data?.movies ?? [];
@@ -139,6 +234,7 @@ export default function HomePage() {
         doubanType="show"
         loading={recLoading && varietyShows.length === 0}
       />
+      <ShortDramaHomeSection />
     </div>
   );
 }

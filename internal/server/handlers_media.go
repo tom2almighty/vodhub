@@ -1,8 +1,12 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
+
+	"vodhub/internal/shortdrama"
 )
 
 func (s *Server) handleRecommendations(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +45,78 @@ func (s *Server) handleDoubanCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=1800, s-maxage=1800")
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) handleShortDramaChannels(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=86400, s-maxage=86400")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"channels": s.shortDrama.Channels(),
+	})
+}
+
+func (s *Server) handleShortDramaList(w http.ResponseWriter, r *http.Request) {
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	if channel == "" {
+		channel = "hot-drama"
+	}
+	genre := strings.TrimSpace(r.URL.Query().Get("genre"))
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+
+	data, err := s.shortDrama.Browse(r.Context(), channel, genre, page)
+	if err != nil {
+		switch {
+		case errors.Is(err, shortdrama.ErrInvalidChannel):
+			writeError(w, http.StatusBadRequest, "INVALID_CHANNEL", err.Error())
+		case errors.Is(err, shortdrama.ErrInvalidGenre):
+			writeError(w, http.StatusBadRequest, "INVALID_GENRE", err.Error())
+		default:
+			s.logger.Error("short drama list failed", "channel", channel, "genre", genre, "page", page, "error", err)
+			writeError(w, http.StatusBadGateway, "SHORT_DRAMA_ERROR", "获取短剧榜单失败，可切换至站内片库")
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=1800, s-maxage=1800")
+	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) handleCMSShortDramaSources(w http.ResponseWriter, r *http.Request) {
+	active := s.selectActiveSources(
+		parseIDSet(r.URL.Query().Get("exclude")),
+		parseIDSet(r.URL.Query().Get("include")),
+	)
+	discovered := s.cms.DiscoverShortDramaSources(r.Context(), active)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sources": discovered,
+	})
+}
+
+func (s *Server) handleCMSShortDramaItems(w http.ResponseWriter, r *http.Request) {
+	sourceID := strings.TrimSpace(r.URL.Query().Get("source"))
+	if sourceID == "" {
+		writeError(w, http.StatusBadRequest, "MISSING_SOURCE", "缺少 source 参数")
+		return
+	}
+	src, ok := s.store.Find(sourceID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "SOURCE_NOT_FOUND", "视频源不存在")
+		return
+	}
+	category := strings.TrimSpace(r.URL.Query().Get("category"))
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+
+	data, err := s.cms.FetchCatalogPage(r.Context(), src, category, page)
+	if err != nil {
+		s.logger.Error("cms short drama items failed", "source", sourceID, "category", category, "page", page, "error", err)
+		writeError(w, http.StatusBadGateway, "UPSTREAM_ERROR", "获取站内短剧列表失败，请稍后重试")
+		return
+	}
 	writeJSON(w, http.StatusOK, data)
 }
 

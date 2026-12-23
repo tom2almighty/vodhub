@@ -61,7 +61,9 @@ export function useDoubanCategories(): DoubanCategories {
 export function useDoubanCategory(key: {
   kind: DoubanKind;
   type: string;
+  enabled?: boolean;
 }): UseInfiniteQueryResult<InfiniteData<DoubanCategoryResult, number>, Error> {
+  const { kind, type, enabled = true } = key;
   return useInfiniteQuery<
     DoubanCategoryResult,
     Error,
@@ -69,9 +71,9 @@ export function useDoubanCategory(key: {
     ReturnType<typeof queryKeys.douban>,
     number
   >({
-    queryKey: queryKeys.douban(key),
+    queryKey: queryKeys.douban({ kind, type }),
     queryFn: async ({ pageParam = 0, signal }) => {
-      const params = { ...key, start: pageParam, limit: PAGE_SIZE };
+      const params = { kind, type, start: pageParam, limit: PAGE_SIZE };
       const cacheKey = getDoubanCategoryCacheKey(params);
       const cached = getCachedDoubanCategory(cacheKey);
       if (cached) return cached;
@@ -84,6 +86,7 @@ export function useDoubanCategory(key: {
       if (!lastPage.items?.length || lastPage.items.length < PAGE_SIZE) return undefined;
       return allPages.length * PAGE_SIZE;
     },
+    enabled,
     staleTime: SEVEN_DAYS,
   });
 }

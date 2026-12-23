@@ -86,6 +86,7 @@ export interface RecommendationHomeResult {
 }
 
 export type DoubanKind = 'movie' | 'tv' | 'show';
+export type DiscoverKind = DoubanKind | 'short';
 
 export interface DoubanCategoryResult {
   items: RecommendationItem[];
@@ -96,6 +97,62 @@ export interface DoubanCategories {
   movie: string[];
   tv: string[];
   show: string[];
+}
+
+export interface ShortDramaChannel {
+  key: string;
+  label: string;
+  kind: 'rank' | 'category';
+  hasGenre?: boolean;
+}
+
+export interface ShortDramaGenre {
+  slug: string;
+  label: string;
+}
+
+export interface ShortDramaItem {
+  id: string;
+  title: string;
+  poster: string;
+  rank?: number;
+  heat?: string;
+  episodeCount?: number;
+  episodeText?: string;
+  tags: string[];
+  externalUrl?: string;
+}
+
+export interface ShortDramaListResult {
+  items: ShortDramaItem[];
+  genres: ShortDramaGenre[];
+  page: number;
+  totalPages: number;
+  total: number;
+  channel: string;
+  genre?: string;
+}
+
+export interface CMSCatalogCategory {
+  id: string;
+  name: string;
+}
+
+export interface CMSCatalogSource {
+  id: string;
+  name: string;
+  isDedicated: boolean;
+  categories: CMSCatalogCategory[];
+}
+
+export interface CMSCatalogPage {
+  items: SearchResult[];
+  page: number;
+  pageCount: number;
+  total: number;
+  sourceId: string;
+  sourceName: string;
+  categoryId?: string;
 }
 
 export interface PlayRecord {

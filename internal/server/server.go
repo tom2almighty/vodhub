@@ -16,19 +16,21 @@ import (
 	"vodhub/internal/config"
 	"vodhub/internal/douban"
 	"vodhub/internal/proxy"
+	"vodhub/internal/shortdrama"
 	"vodhub/internal/store"
 )
 
 type Server struct {
-	cfg      config.Config
-	logger   *slog.Logger
-	auth     *auth.Service
-	store    *store.Store
-	cms      *cms.Client
-	douban   *douban.Service
-	imgProxy *proxy.ImageProxy
-	staticFS fs.FS
-	mux      *http.ServeMux
+	cfg        config.Config
+	logger     *slog.Logger
+	auth       *auth.Service
+	store      *store.Store
+	cms        *cms.Client
+	douban     *douban.Service
+	shortDrama *shortdrama.Service
+	imgProxy   *proxy.ImageProxy
+	staticFS   fs.FS
+	mux        *http.ServeMux
 }
 
 func New(
@@ -38,19 +40,21 @@ func New(
 	srcStore *store.Store,
 	cmsClient *cms.Client,
 	doubanSvc *douban.Service,
+	shortDramaSvc *shortdrama.Service,
 	imgProxy *proxy.ImageProxy,
 	staticFS fs.FS,
 ) *Server {
 	s := &Server{
-		cfg:      cfg,
-		logger:   logger,
-		auth:     authSvc,
-		store:    srcStore,
-		cms:      cmsClient,
-		douban:   doubanSvc,
-		imgProxy: imgProxy,
-		staticFS: staticFS,
-		mux:      http.NewServeMux(),
+		cfg:        cfg,
+		logger:     logger,
+		auth:       authSvc,
+		store:      srcStore,
+		cms:        cmsClient,
+		douban:     doubanSvc,
+		shortDrama: shortDramaSvc,
+		imgProxy:   imgProxy,
+		staticFS:   staticFS,
+		mux:        http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -76,6 +80,10 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/recommendations", s.requireAuth(http.HandlerFunc(s.handleRecommendations)))
 	s.mux.Handle("GET /api/douban/categories", s.requireAuth(http.HandlerFunc(s.handleDoubanCategories)))
 	s.mux.Handle("GET /api/douban/category", s.requireAuth(http.HandlerFunc(s.handleDoubanCategory)))
+	s.mux.Handle("GET /api/short-drama/channels", s.requireAuth(http.HandlerFunc(s.handleShortDramaChannels)))
+	s.mux.Handle("GET /api/short-drama/list", s.requireAuth(http.HandlerFunc(s.handleShortDramaList)))
+	s.mux.Handle("GET /api/cms/short-drama/sources", s.requireAuth(http.HandlerFunc(s.handleCMSShortDramaSources)))
+	s.mux.Handle("GET /api/cms/short-drama/items", s.requireAuth(http.HandlerFunc(s.handleCMSShortDramaItems)))
 	s.mux.Handle("GET /api/image", s.requireAuth(http.HandlerFunc(s.handleImageProxy)))
 
 	// Admin-only routes

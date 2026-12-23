@@ -13,7 +13,7 @@ import { PosterImage } from './PosterImage';
 
 const SESSION_KEY = 'vodhub_play_session';
 
-export type PosterCardVariant = 'douban' | 'search' | 'history';
+export type PosterCardVariant = 'douban' | 'short' | 'search' | 'history';
 
 export interface PosterCardProps {
   variant: PosterCardVariant;
@@ -23,6 +23,10 @@ export interface PosterCardProps {
   doubanId?: number;
   rating?: string;
   doubanType?: 'movie' | 'tv' | 'show' | string;
+  rank?: number;
+  heat?: string;
+  remark?: string;
+  tags?: string[];
   source?: string;
   id?: string;
   sourceName?: string;
@@ -36,6 +40,11 @@ export interface PosterCardProps {
   onDelete?: () => void;
 }
 
+function formatCompactHeat(raw?: string): string {
+  if (!raw) return '';
+  return raw.replace(/\s*热度$/, '').trim();
+}
+
 function PosterCardImpl(props: PosterCardProps) {
   const {
     variant,
@@ -43,6 +52,10 @@ function PosterCardImpl(props: PosterCardProps) {
     poster,
     year,
     rating,
+    rank,
+    heat,
+    remark,
+    tags,
     source,
     id,
     sourceName,
@@ -59,8 +72,10 @@ function PosterCardImpl(props: PosterCardProps) {
   const navigate = useNavigate();
   const [routing, setRouting] = useState(false);
 
+  const isDiscovery = variant === 'douban' || variant === 'short';
+
   const handleClick = useCallback(async () => {
-    if (variant === 'douban') {
+    if (isDiscovery) {
       const keyword = (title || query || '').trim();
       if (!keyword) return;
       navigate(`/search?q=${encodeURIComponent(keyword)}`);
@@ -107,7 +122,7 @@ function PosterCardImpl(props: PosterCardProps) {
     } finally {
       setRouting(false);
     }
-  }, [variant, title, year, query, episodes, source, id, candidates, navigate, routing]);
+  }, [isDiscovery, title, year, query, episodes, source, id, candidates, navigate, routing]);
 
   const handleDelete = useCallback(
     (e: React.MouseEvent) => {
@@ -124,15 +139,17 @@ function PosterCardImpl(props: PosterCardProps) {
   );
 
   const ratingNum = rating ? parseFloat(rating) : 0;
+  const compactHeat = formatCompactHeat(heat);
   const aggregateCount = sourceNames ? new Set(sourceNames).size : 0;
-  const showSource = variant !== 'douban' && !!sourceName;
+  const tagSubtitle = variant === 'short' && tags?.length ? tags.slice(0, 2).join(' · ') : '';
+  const subtitle = tagSubtitle || (!isDiscovery && sourceName ? sourceName : '');
   const progressDisplay = totalTime !== undefined ? progressPct(progress, totalTime) : progress;
 
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-label={variant === 'douban' ? `搜索 ${title}` : `播放 ${title}`}
+      aria-label={isDiscovery ? `搜索 ${title}` : `播放 ${title}`}
       onClick={handleClick}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -164,31 +181,61 @@ function PosterCardImpl(props: PosterCardProps) {
           </div>
         )}
 
-        {year && year !== 'unknown' && (
+        {rank && rank > 0 ? (
           <Badge
             variant="secondary"
-            className="absolute left-2 top-2 h-5 bg-foreground/55 px-1.5 text-xs text-background/85 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/85 dark:hover:bg-background/55"
+            className={cn(
+              'absolute left-2 top-2 h-5 px-1.5 text-xs font-semibold tabular-nums',
+              rank <= 3
+                ? 'bg-warning text-warning-foreground hover:bg-warning'
+                : 'bg-foreground/60 text-background backdrop-blur-sm hover:bg-foreground/60 dark:bg-background/60 dark:text-foreground dark:hover:bg-background/60',
+            )}
           >
-            {year}
+            TOP {rank}
           </Badge>
+        ) : (
+          year &&
+          year !== 'unknown' && (
+            <Badge
+              variant="secondary"
+              className="absolute left-2 top-2 h-5 bg-foreground/55 px-1.5 text-xs text-background/85 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/85 dark:hover:bg-background/55"
+            >
+              {year}
+            </Badge>
+          )
         )}
 
-        {ratingNum > 0 && (
+        {ratingNum > 0 ? (
           <Badge
             className="absolute right-2 top-2 h-5 bg-warning px-1.5 text-xs font-bold text-warning-foreground hover:bg-warning"
             variant="secondary"
           >
             {rating}
           </Badge>
-        )}
-
-        {!ratingNum && episodes !== undefined && episodes > 1 && (
+        ) : compactHeat ? (
           <Badge
             variant="secondary"
-            className="absolute right-2 top-2 h-5 bg-foreground/55 px-1.5 text-xs text-background/85 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/85 dark:hover:bg-background/55"
+            className="absolute right-2 top-2 h-5 bg-foreground/55 px-1.5 text-xs text-background/90 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/90 dark:hover:bg-background/55 tabular-nums"
           >
-            {currentEpisode ? `${currentEpisode}/${episodes}` : `${episodes}集`}
+            {compactHeat}
           </Badge>
+        ) : remark ? (
+          <Badge
+            variant="secondary"
+            className="absolute right-2 top-2 h-5 max-w-[60%] truncate bg-foreground/55 px-1.5 text-xs text-background/85 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/85 dark:hover:bg-background/55"
+          >
+            {remark}
+          </Badge>
+        ) : (
+          episodes !== undefined &&
+          episodes > 1 && (
+            <Badge
+              variant="secondary"
+              className="absolute right-2 top-2 h-5 bg-foreground/55 px-1.5 text-xs text-background/85 backdrop-blur-sm hover:bg-foreground/55 dark:bg-background/55 dark:text-foreground/85 dark:hover:bg-background/55"
+            >
+              {currentEpisode ? `${currentEpisode}/${episodes}` : `${episodes}集`}
+            </Badge>
+          )
         )}
 
         {aggregateCount > 1 && (
@@ -226,7 +273,7 @@ function PosterCardImpl(props: PosterCardProps) {
         <h3 className="line-clamp-2 text-sm font-medium leading-snug transition-colors group-hover:text-primary">
           {title}
         </h3>
-        {showSource && <p className="truncate text-xs text-muted-foreground">{sourceName}</p>}
+        {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
       </div>
     </div>
   );
