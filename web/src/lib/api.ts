@@ -12,6 +12,7 @@ import type {
   SearchResult,
   SiteConfig,
   SourceOption,
+  SourceSubscription,
   UserRole,
   VideoSource,
 } from './types';
@@ -95,22 +96,21 @@ export async function fetchAdminSources(signal?: AbortSignal): Promise<AdminSour
   return apiJson<AdminSourcesPayload>('/api/admin/sources', { signal });
 }
 
-export async function saveAdminSources(
-  sources: VideoSource[],
-  customUpstreamUrl?: string,
-): Promise<AdminSourcesPayload> {
+export async function saveAdminSources(sources: VideoSource[]): Promise<AdminSourcesPayload> {
   return apiJson<AdminSourcesPayload>('/api/admin/sources', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sources, customUpstreamUrl }),
+    body: JSON.stringify({ sources }),
   });
 }
 
 export async function syncAdminSources(payload: {
-  preset?: string;
-  url?: string;
+  url: string;
+  name?: string;
   mode: 'merge' | 'append' | 'replace';
-}): Promise<AdminSourcesPayload & { added: number; updated: number }> {
+  proxy?: boolean;
+  save?: boolean;
+}): Promise<AdminSourcesPayload & { added: number; updated: number; fetched: number }> {
   return apiJson('/api/admin/sources/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -118,14 +118,22 @@ export async function syncAdminSources(payload: {
   });
 }
 
+export async function deleteAdminSubscription(
+  id: string,
+): Promise<{ subscriptions: SourceSubscription[] }> {
+  return apiJson(`/api/admin/sources/subscriptions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function importAdminSources(
-  payload: unknown,
+  raw: string,
   mode: 'merge' | 'append' | 'replace' = 'merge',
 ): Promise<{ sources: VideoSource[]; added: number; updated: number }> {
   return apiJson('/api/admin/sources/import', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ payload, mode }),
+    body: JSON.stringify({ raw, mode }),
   });
 }
 

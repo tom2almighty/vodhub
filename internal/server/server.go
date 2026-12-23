@@ -82,6 +82,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/admin/sources", s.requireAdmin(http.HandlerFunc(s.handleAdminListSources)))
 	s.mux.Handle("PUT /api/admin/sources", s.requireAdmin(http.HandlerFunc(s.handleAdminSaveSources)))
 	s.mux.Handle("POST /api/admin/sources/sync", s.requireAdmin(http.HandlerFunc(s.handleAdminSyncSources)))
+	s.mux.Handle("DELETE /api/admin/sources/subscriptions/{id}", s.requireAdmin(http.HandlerFunc(s.handleAdminDeleteSubscription)))
 	s.mux.Handle("POST /api/admin/sources/import", s.requireAdmin(http.HandlerFunc(s.handleAdminImportSources)))
 	s.mux.Handle("POST /api/admin/sources/probe", s.requireAdmin(http.HandlerFunc(s.handleAdminProbeSource)))
 

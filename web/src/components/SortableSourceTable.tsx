@@ -224,7 +224,7 @@ function SortableRow({
       ref={setNodeRef}
       style={style}
       className={cn(
-        !src.isEnabled && 'bg-muted/25 text-muted-foreground',
+        !src.enabled && 'bg-muted/25 text-muted-foreground',
         isDragging && 'relative z-20 bg-card shadow-md ring-1 ring-primary/30',
       )}
     >
@@ -256,7 +256,7 @@ function SortableRow({
       <TableCell className="w-14">
         <Switch
           size="sm"
-          checked={src.isEnabled}
+          checked={src.enabled}
           aria-label={`默认启用 ${src.name}`}
           onCheckedChange={(checked) => onToggleEnabled(index, checked)}
         />
@@ -265,7 +265,7 @@ function SortableRow({
       <TableCell className="max-w-52 whitespace-normal">
         <div className="flex items-center gap-1.5">
           <span className="truncate font-medium text-foreground">{src.name}</span>
-          {src.useProxy && (
+          {src.proxy && (
             <Badge
               variant="outline"
               className="shrink-0 text-muted-foreground"
@@ -277,18 +277,18 @@ function SortableRow({
         </div>
         <p
           className="mt-0.5 truncate font-mono text-xs text-muted-foreground md:hidden"
-          title={`${src.id} · ${src.url}`}
+          title={`${src.id} · ${src.api}`}
         >
-          {formatShortUrl(src.url)}
+          {formatShortUrl(src.api)}
         </p>
       </TableCell>
 
       <TableCell className="hidden max-w-64 md:table-cell">
         <p
           className="truncate font-mono text-xs text-muted-foreground"
-          title={`${src.id} · ${src.url}`}
+          title={`${src.id} · ${src.api}`}
         >
-          {formatShortUrl(src.url)}
+          {formatShortUrl(src.api)}
         </p>
       </TableCell>
 

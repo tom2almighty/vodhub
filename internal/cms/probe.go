@@ -18,7 +18,7 @@ const (
 // MacCMS client and per-source proxy routing used during live search.
 func (c *Client) Probe(ctx context.Context, src store.VideoSource) store.ProbeInfo {
 	checkedAt := time.Now().UTC().Format(time.RFC3339)
-	if !store.IsHTTPURL(src.URL) {
+	if !store.IsHTTPURL(src.API) {
 		return store.ProbeInfo{
 			Status:    store.ProbeError,
 			Message:   "无效的源地址",
@@ -27,8 +27,8 @@ func (c *Client) Probe(ctx context.Context, src store.VideoSource) store.ProbeIn
 	}
 
 	probeSrc := src
-	if probeSrc.Timeout <= 0 || probeSrc.Timeout > 12000 {
-		probeSrc.Timeout = 8000
+	if probeSrc.TimeoutMs <= 0 || probeSrc.TimeoutMs > 12000 {
+		probeSrc.TimeoutMs = 8000
 	}
 
 	start := time.Now()

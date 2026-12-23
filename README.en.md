@@ -16,7 +16,7 @@ Requirements: Go 1.26+, Node.js 22+, pnpm 12+.
 cp .env.example .env
 ```
 
-Required variables: `ADMIN_PASSWORD` and `AUTH_SECRET` (32+ random characters). Optional: `ACCESS_PASSWORD` (shared viewer password) and `UPSTREAM_PROXY` (applied only to API metadata requests for sources with `useProxy` enabled; playback streams always connect directly from the browser).
+Required variables: `ADMIN_PASSWORD` and `AUTH_SECRET` (32+ random characters). Optional: `ACCESS_PASSWORD` (shared viewer password) and `UPSTREAM_PROXY` (applied only to API metadata requests for sources with `proxy` enabled; playback streams always connect directly from the browser).
 
 2. Start the Go backend (default `:3000`):
 

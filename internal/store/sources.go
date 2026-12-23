@@ -2,17 +2,30 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+)
+
+const (
+	SchemaVersion = 1
+
+	MinWeight    = -999
+	MaxWeight    = 999
+	MinTimeoutMs = 1000
+	MaxTimeoutMs = 60000
+	MinRetries   = 0
+	MaxRetries   = 5
 )
 
 type ProbeStatus string
@@ -31,58 +44,53 @@ type ProbeInfo struct {
 	CheckedAt string      `json:"checkedAt"`
 }
 
+// VideoSource represents a MacCMS JSON API endpoint configured in vodhub.
 type VideoSource struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
-	URL       string     `json:"url"`
-	DetailURL string     `json:"detailUrl,omitempty"`
-	Timeout   int        `json:"timeout,omitempty"`
-	Retry     *int       `json:"retry,omitempty"`
+	API       string     `json:"api"`
+	Enabled   bool       `json:"enabled"`
 	Weight    int        `json:"weight,omitempty"`
-	IsEnabled bool       `json:"isEnabled"`
-	UseProxy  bool       `json:"useProxy,omitempty"`
+	Proxy     bool       `json:"proxy,omitempty"`
+	TimeoutMs int        `json:"timeoutMs,omitempty"`
+	Retries   *int       `json:"retries,omitempty"`
 	Probe     *ProbeInfo `json:"probe,omitempty"`
 }
 
+// SourceOption is the public subset returned to both admin and viewer sessions.
 type SourceOption struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	IsEnabled bool   `json:"isEnabled"`
-	Weight    int    `json:"weight,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	Weight  int    `json:"weight,omitempty"`
 }
 
-type UpstreamPreset struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	URL   string `json:"url"`
+// Subscription stores a user-added external source configuration URL.
+type Subscription struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	Proxy        bool   `json:"proxy,omitempty"`
+	LastSyncedAt string `json:"lastSyncedAt,omitempty"`
+	LastCount    int    `json:"lastCount,omitempty"`
 }
 
-var UpstreamPresets = []UpstreamPreset{
-	{
-		Key:   "jin18",
-		Label: "精简版 (jin18)",
-		URL:   "https://raw.githubusercontent.com/hafrey1/LunaTV-config/refs/heads/main/jin18.json",
-	},
-	{
-		Key:   "jingjian",
-		Label: "精简版+成人 (jingjian)",
-		URL:   "https://raw.githubusercontent.com/hafrey1/LunaTV-config/refs/heads/main/jingjian.json",
-	},
-	{
-		Key:   "full",
-		Label: "完整版 (full)",
-		URL:   "https://raw.githubusercontent.com/hafrey1/LunaTV-config/refs/heads/main/LunaTV-config.json",
-	},
+// SourceBundle is the portable vodhub v1 export format.
+type SourceBundle struct {
+	Version    int           `json:"version"`
+	ExportedAt string        `json:"exportedAt,omitempty"`
+	Sources    []VideoSource `json:"sources"`
 }
 
 type persistedState struct {
-	Sources           []VideoSource `json:"sources"`
-	CustomUpstreamURL string        `json:"customUpstreamUrl,omitempty"`
-	InitialSeedDone   bool          `json:"initialSeedDone,omitempty"`
-	UpdatedAt         string        `json:"updatedAt,omitempty"`
+	Version         int            `json:"version"`
+	Sources         []VideoSource  `json:"sources"`
+	Subscriptions   []Subscription `json:"subscriptions"`
+	InitialSeedDone bool           `json:"initialSeedDone,omitempty"`
+	UpdatedAt       string         `json:"updatedAt,omitempty"`
 }
 
-// Store manages thread-safe atomic persistence of video sources in DATA_DIR/sources.json.
+// Store manages thread-safe atomic persistence of video sources and subscriptions in DATA_DIR/sources.json.
 type Store struct {
 	mu       sync.RWMutex
 	filePath string
@@ -95,18 +103,130 @@ func Open(dataDir string) (*Store, error) {
 	}
 	s := &Store{
 		filePath: filepath.Join(dataDir, "sources.json"),
-		state:    persistedState{Sources: []VideoSource{}},
+		state: persistedState{
+			Version:       SchemaVersion,
+			Sources:       []VideoSource{},
+			Subscriptions: []Subscription{},
+		},
 	}
+
 	if data, err := os.ReadFile(s.filePath); err == nil {
-		var loaded persistedState
-		if json.Unmarshal(data, &loaded) == nil {
-			loaded.Sources = NormalizeList(loaded.Sources)
-			s.state = loaded
+		var meta struct {
+			Version int `json:"version"`
+		}
+		if json.Unmarshal(data, &meta) == nil {
+			switch meta.Version {
+			case SchemaVersion:
+				var loaded persistedState
+				if json.Unmarshal(data, &loaded) == nil {
+					loaded.Version = SchemaVersion
+					loaded.Sources = NormalizeList(loaded.Sources)
+					loaded.Subscriptions = NormalizeSubscriptions(loaded.Subscriptions)
+					s.state = loaded
+				}
+			case 0:
+				if migrated, ok := migrateLegacyState(data); ok {
+					s.state = migrated
+					if err := s.persistLocked(); err != nil {
+						return nil, fmt.Errorf("migrate sources store: %w", err)
+					}
+				}
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+
+	if s.state.Sources == nil {
+		s.state.Sources = []VideoSource{}
+	}
+	if s.state.Subscriptions == nil {
+		s.state.Subscriptions = []Subscription{}
+	}
+	s.state.Version = SchemaVersion
 	return s, nil
+}
+
+func migrateLegacyState(raw []byte) (persistedState, bool) {
+	var legacy struct {
+		Sources []struct {
+			ID        string     `json:"id"`
+			Name      string     `json:"name"`
+			API       string     `json:"api"`
+			URL       string     `json:"url"`
+			Enabled   *bool      `json:"enabled"`
+			IsEnabled *bool      `json:"isEnabled"`
+			Weight    int        `json:"weight"`
+			Proxy     *bool      `json:"proxy"`
+			UseProxy  *bool      `json:"useProxy"`
+			TimeoutMs int        `json:"timeoutMs"`
+			Timeout   int        `json:"timeout"`
+			Retries   *int       `json:"retries"`
+			Retry     *int       `json:"retry"`
+			Probe     *ProbeInfo `json:"probe"`
+		} `json:"sources"`
+		Subscriptions     []Subscription `json:"subscriptions"`
+		CustomUpstreamURL string         `json:"customUpstreamUrl"`
+		InitialSeedDone   bool           `json:"initialSeedDone"`
+		UpdatedAt         string         `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		return persistedState{}, false
+	}
+
+	sources := make([]VideoSource, 0, len(legacy.Sources))
+	for _, it := range legacy.Sources {
+		enabled := false
+		if it.Enabled != nil {
+			enabled = *it.Enabled
+		} else if it.IsEnabled != nil {
+			enabled = *it.IsEnabled
+		}
+		useProxy := false
+		if it.Proxy != nil {
+			useProxy = *it.Proxy
+		} else if it.UseProxy != nil {
+			useProxy = *it.UseProxy
+		}
+		timeoutMs := it.TimeoutMs
+		if timeoutMs <= 0 {
+			timeoutMs = it.Timeout
+		}
+		retries := it.Retries
+		if retries == nil {
+			retries = it.Retry
+		}
+		sources = append(sources, VideoSource{
+			ID:        it.ID,
+			Name:      it.Name,
+			API:       firstNonEmpty(it.API, it.URL),
+			Enabled:   enabled,
+			Weight:    it.Weight,
+			Proxy:     useProxy,
+			TimeoutMs: timeoutMs,
+			Retries:   retries,
+			Probe:     it.Probe,
+		})
+	}
+
+	subs := NormalizeSubscriptions(legacy.Subscriptions)
+	if len(subs) == 0 {
+		if custom := strings.TrimSpace(legacy.CustomUpstreamURL); IsHTTPURL(custom) {
+			subs = NormalizeSubscriptions([]Subscription{{
+				ID:   SubscriptionIDForURL(custom),
+				Name: DefaultSubscriptionName(custom),
+				URL:  custom,
+			}})
+		}
+	}
+
+	return persistedState{
+		Version:         SchemaVersion,
+		Sources:         NormalizeList(sources),
+		Subscriptions:   subs,
+		InitialSeedDone: legacy.InitialSeedDone,
+		UpdatedAt:       legacy.UpdatedAt,
+	}, true
 }
 
 func (s *Store) List() []VideoSource {
@@ -122,15 +242,22 @@ func (s *Store) ListPublic() []SourceOption {
 	defer s.mu.RUnlock()
 	out := make([]SourceOption, len(s.state.Sources))
 	for i, src := range s.state.Sources {
-		out[i] = SourceOption{ID: src.ID, Name: src.Name, IsEnabled: src.IsEnabled, Weight: src.Weight}
+		out[i] = SourceOption{
+			ID:      src.ID,
+			Name:    src.Name,
+			Enabled: src.Enabled,
+			Weight:  src.Weight,
+		}
 	}
 	return out
 }
 
-func (s *Store) CustomUpstreamURL() string {
+func (s *Store) Subscriptions() []Subscription {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.state.CustomUpstreamURL
+	out := make([]Subscription, len(s.state.Subscriptions))
+	copy(out, s.state.Subscriptions)
+	return out
 }
 
 func (s *Store) Find(id string) (VideoSource, bool) {
@@ -144,23 +271,119 @@ func (s *Store) Find(id string) (VideoSource, bool) {
 	return VideoSource{}, false
 }
 
-func (s *Store) SaveAll(sources []VideoSource, customUpstreamURL *string) ([]VideoSource, error) {
-	clean := NormalizeList(sources)
+// SaveAll replaces the source list and, when subscriptions is non-nil, replaces subscriptions as well.
+func (s *Store) SaveAll(sources []VideoSource, subscriptions []Subscription) ([]VideoSource, []Subscription, error) {
+	cleanSources := NormalizeList(sources)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.state.Sources = clean
-	s.state.InitialSeedDone = true
-	if customUpstreamURL != nil {
-		s.state.CustomUpstreamURL = strings.TrimSpace(*customUpstreamURL)
+	s.state.Version = SchemaVersion
+	s.state.Sources = cleanSources
+	if subscriptions != nil {
+		s.state.Subscriptions = NormalizeSubscriptions(subscriptions)
+	} else if s.state.Subscriptions == nil {
+		s.state.Subscriptions = []Subscription{}
 	}
+	s.state.InitialSeedDone = true
 	s.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 
 	if err := s.persistLocked(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]VideoSource, len(clean))
-	copy(out, clean)
+	outSources := make([]VideoSource, len(s.state.Sources))
+	copy(outSources, s.state.Sources)
+	outSubs := make([]Subscription, len(s.state.Subscriptions))
+	copy(outSubs, s.state.Subscriptions)
+	return outSources, outSubs, nil
+}
+
+// SaveSynced atomically persists merged sources and optionally upserts a synced subscription.
+func (s *Store) SaveSynced(sources []VideoSource, sub *Subscription) ([]VideoSource, []Subscription, error) {
+	cleanSources := NormalizeList(sources)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.state.Version = SchemaVersion
+	s.state.Sources = cleanSources
+	s.state.InitialSeedDone = true
+
+	if s.state.Subscriptions == nil {
+		s.state.Subscriptions = []Subscription{}
+	}
+	if sub != nil {
+		targetURL := strings.TrimSpace(sub.URL)
+		if IsHTTPURL(targetURL) {
+			name := strings.TrimSpace(sub.Name)
+			found := false
+			for i := range s.state.Subscriptions {
+				if s.state.Subscriptions[i].URL == targetURL {
+					if name != "" {
+						s.state.Subscriptions[i].Name = name
+					}
+					s.state.Subscriptions[i].Proxy = sub.Proxy
+					s.state.Subscriptions[i].LastSyncedAt = sub.LastSyncedAt
+					s.state.Subscriptions[i].LastCount = max(0, sub.LastCount)
+					found = true
+					break
+				}
+			}
+			if !found {
+				if name == "" {
+					name = DefaultSubscriptionName(targetURL)
+				}
+				s.state.Subscriptions = append(s.state.Subscriptions, Subscription{
+					ID:           SubscriptionIDForURL(targetURL),
+					Name:         name,
+					URL:          targetURL,
+					Proxy:        sub.Proxy,
+					LastSyncedAt: sub.LastSyncedAt,
+					LastCount:    max(0, sub.LastCount),
+				})
+			}
+			s.state.Subscriptions = NormalizeSubscriptions(s.state.Subscriptions)
+		}
+	}
+
+	s.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := s.persistLocked(); err != nil {
+		return nil, nil, err
+	}
+	outSources := make([]VideoSource, len(s.state.Sources))
+	copy(outSources, s.state.Sources)
+	outSubs := make([]Subscription, len(s.state.Subscriptions))
+	copy(outSubs, s.state.Subscriptions)
+	return outSources, outSubs, nil
+}
+
+func (s *Store) DeleteSubscription(id string) ([]Subscription, error) {
+	id = strings.TrimSpace(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.state.Subscriptions == nil {
+		s.state.Subscriptions = []Subscription{}
+	}
+	next := make([]Subscription, 0, len(s.state.Subscriptions))
+	removed := false
+	for _, sub := range s.state.Subscriptions {
+		if sub.ID == id {
+			removed = true
+			continue
+		}
+		next = append(next, sub)
+	}
+	if removed {
+		s.state.Version = SchemaVersion
+		s.state.Subscriptions = next
+		s.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		if err := s.persistLocked(); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]Subscription, len(s.state.Subscriptions))
+	copy(out, s.state.Subscriptions)
 	return out, nil
 }
 
@@ -180,6 +403,7 @@ func (s *Store) UpdateProbe(id string, probe ProbeInfo) error {
 	if !found {
 		return nil
 	}
+	s.state.Version = SchemaVersion
 	s.state.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	return s.persistLocked()
 }
@@ -194,22 +418,25 @@ func (s *Store) BootstrapIfEmpty(ctx context.Context, client *http.Client, sourc
 		return nil
 	}
 
-	var seeded []VideoSource
+	sourcesURL = strings.TrimSpace(sourcesURL)
 	if sourcesURL != "" && IsHTTPURL(sourcesURL) {
 		if items, err := FetchUpstream(ctx, client, sourcesURL); err == nil && len(items) > 0 {
-			seeded = items
+			sub := &Subscription{
+				URL:          sourcesURL,
+				LastSyncedAt: time.Now().UTC().Format(time.RFC3339),
+				LastCount:    len(items),
+			}
+			_, _, err := s.SaveSynced(items, sub)
+			return err
 		}
 	}
-	if len(seeded) == 0 && sourcesJSON != "" {
+	if strings.TrimSpace(sourcesJSON) != "" {
 		if items, err := ParseSourcesPayload([]byte(sourcesJSON)); err == nil && len(items) > 0 {
-			seeded = items
+			_, _, err := s.SaveAll(items, nil)
+			return err
 		}
 	}
-	if len(seeded) == 0 {
-		return nil
-	}
-	_, err := s.SaveAll(seeded, nil)
-	return err
+	return nil
 }
 
 func (s *Store) persistLocked() error {
@@ -247,13 +474,30 @@ func IsHTTPURL(raw string) bool {
 	return u.Scheme == "http" || u.Scheme == "https"
 }
 
+func SubscriptionIDForURL(rawURL string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rawURL)))
+	return "sub-" + hex.EncodeToString(sum[:4])
+}
+
+func DefaultSubscriptionName(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return strings.TrimSpace(rawURL)
+	}
+	base := path.Base(u.Path)
+	if u.Path != "" && u.Path != "/" && base != "." && base != "/" {
+		return u.Host + "/" + base
+	}
+	return u.Host
+}
+
 func NormalizeList(list []VideoSource) []VideoSource {
 	seen := make(map[string]struct{}, len(list))
 	out := make([]VideoSource, 0, len(list))
 	for _, raw := range list {
 		id := strings.TrimSpace(raw.ID)
-		u := strings.TrimSpace(raw.URL)
-		if id == "" || !IsHTTPURL(u) {
+		api := strings.TrimSpace(raw.API)
+		if id == "" || !IsHTTPURL(api) {
 			continue
 		}
 		if _, dup := seen[id]; dup {
@@ -266,143 +510,69 @@ func NormalizeList(list []VideoSource) []VideoSource {
 			name = id
 		}
 		item := VideoSource{
-			ID:        id,
-			Name:      name,
-			URL:       u,
-			Weight:    raw.Weight,
-			IsEnabled: raw.IsEnabled,
-			UseProxy:  raw.UseProxy,
-			Probe:     raw.Probe,
+			ID:      id,
+			Name:    name,
+			API:     api,
+			Enabled: raw.Enabled,
+			Weight:  clampInt(raw.Weight, MinWeight, MaxWeight),
+			Proxy:   raw.Proxy,
+			Probe:   raw.Probe,
 		}
-		if detail := strings.TrimSpace(raw.DetailURL); detail != "" && IsHTTPURL(detail) {
-			item.DetailURL = detail
+		if raw.TimeoutMs > 0 {
+			item.TimeoutMs = clampInt(raw.TimeoutMs, MinTimeoutMs, MaxTimeoutMs)
 		}
-		if raw.Timeout > 0 {
-			item.Timeout = raw.Timeout
-		}
-		if raw.Retry != nil && *raw.Retry >= 0 {
-			v := *raw.Retry
-			item.Retry = &v
+		if raw.Retries != nil && *raw.Retries >= 0 {
+			v := clampInt(*raw.Retries, MinRetries, MaxRetries)
+			item.Retries = &v
 		}
 		out = append(out, item)
 	}
 	return out
 }
 
-// ParseSourcesPayload parses either an OuonNkiTV array or a LunaTV `{ api_site: { ... } }` object.
-func ParseSourcesPayload(raw []byte) ([]VideoSource, error) {
-	trimmed := strings.TrimSpace(strings.TrimPrefix(string(raw), "\uFEFF"))
-	if trimmed == "" {
-		return nil, errors.New("空 JSON 内容")
-	}
+func NormalizeSubscriptions(list []Subscription) []Subscription {
+	seenURL := make(map[string]struct{}, len(list))
+	seenID := make(map[string]struct{}, len(list))
+	out := make([]Subscription, 0, len(list))
+	for _, raw := range list {
+		u := strings.TrimSpace(raw.URL)
+		if !IsHTTPURL(u) {
+			continue
+		}
+		if _, dup := seenURL[u]; dup {
+			continue
+		}
+		seenURL[u] = struct{}{}
 
-	// Array format (OuonNkiTV)
-	if strings.HasPrefix(trimmed, "[") {
-		var items []struct {
-			ID        string     `json:"id"`
-			Name      string     `json:"name"`
-			URL       string     `json:"url"`
-			API       string     `json:"api"`
-			DetailURL string     `json:"detailUrl"`
-			Detail    string     `json:"detail"`
-			Timeout   int        `json:"timeout"`
-			Retry     *int       `json:"retry"`
-			Weight    int        `json:"weight"`
-			IsEnabled *bool      `json:"isEnabled"`
-			UseProxy  bool       `json:"useProxy"`
-			Probe     *ProbeInfo `json:"probe"`
+		id := strings.TrimSpace(raw.ID)
+		if id == "" {
+			id = SubscriptionIDForURL(u)
 		}
-		if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
-			return nil, fmt.Errorf("JSON 格式无效: %w", err)
+		if _, dup := seenID[id]; dup {
+			id = SubscriptionIDForURL(u)
 		}
-		out := make([]VideoSource, 0, len(items))
-		for _, it := range items {
-			u := firstNonEmpty(it.URL, it.API)
-			enabled := true
-			if it.IsEnabled != nil {
-				enabled = *it.IsEnabled
-			}
-			out = append(out, VideoSource{
-				ID:        it.ID,
-				Name:      it.Name,
-				URL:       u,
-				DetailURL: firstNonEmpty(it.DetailURL, it.Detail),
-				Timeout:   it.Timeout,
-				Retry:     it.Retry,
-				Weight:    it.Weight,
-				IsEnabled: enabled,
-				UseProxy:  it.UseProxy,
-				Probe:     it.Probe,
-			})
-		}
-		return NormalizeList(out), nil
-	}
+		seenID[id] = struct{}{}
 
-	// Object format (LunaTV api_site)
-	var envelope struct {
-		APISite map[string]struct {
-			Name      string `json:"name"`
-			API       string `json:"api"`
-			URL       string `json:"url"`
-			Detail    string `json:"detail"`
-			DetailURL string `json:"detailUrl"`
-			IsEnabled *bool  `json:"isEnabled"`
-		} `json:"api_site"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &envelope); err != nil {
-		return nil, fmt.Errorf("JSON 格式无效: %w", err)
-	}
-	if len(envelope.APISite) == 0 {
-		return nil, errors.New("未找到有效视频源字段")
-	}
-
-	out := make([]VideoSource, 0, len(envelope.APISite))
-	for id, it := range envelope.APISite {
-		enabled := true
-		if it.IsEnabled != nil {
-			enabled = *it.IsEnabled
+		name := strings.TrimSpace(raw.Name)
+		if name == "" {
+			name = DefaultSubscriptionName(u)
 		}
-		out = append(out, VideoSource{
-			ID:        id,
-			Name:      it.Name,
-			URL:       firstNonEmpty(it.API, it.URL),
-			DetailURL: firstNonEmpty(it.Detail, it.DetailURL),
-			IsEnabled: enabled,
+		out = append(out, Subscription{
+			ID:           id,
+			Name:         name,
+			URL:          u,
+			Proxy:        raw.Proxy,
+			LastSyncedAt: strings.TrimSpace(raw.LastSyncedAt),
+			LastCount:    max(0, raw.LastCount),
 		})
 	}
-	return NormalizeList(out), nil
-}
-
-func FetchUpstream(ctx context.Context, client *http.Client, targetURL string) ([]VideoSource, error) {
-	if !IsHTTPURL(targetURL) {
-		return nil, errors.New("上游地址必须是合法的 http(s) URL")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	req.Header.Set("User-Agent", "vodhub/2.0")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("拉取上游失败: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("拉取上游失败: HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	if err != nil {
-		return nil, err
-	}
-	return ParseSourcesPayload(body)
+	return out
 }
 
 func MergeSources(existing, incoming []VideoSource, mode string) (merged []VideoSource, added int, updated int) {
 	if mode == "replace" {
-		return NormalizeList(incoming), len(incoming), 0
+		clean := NormalizeList(incoming)
+		return clean, len(clean), 0
 	}
 
 	out := make([]VideoSource, len(existing))
@@ -420,22 +590,22 @@ func MergeSources(existing, incoming []VideoSource, mode string) (merged []Video
 			added++
 			continue
 		}
-		if mode == "merge" {
-			changed := false
-			if out[idx].URL != item.URL {
-				out[idx].URL = item.URL
-				changed = true
-			}
-			if item.DetailURL != "" && out[idx].DetailURL != item.DetailURL {
-				out[idx].DetailURL = item.DetailURL
-				changed = true
-			}
-			if changed {
-				updated++
-			}
+		if mode == "merge" && out[idx].API != item.API {
+			out[idx].API = item.API
+			updated++
 		}
 	}
 	return out, added, updated
+}
+
+func clampInt(v, minVal, maxVal int) int {
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
 }
 
 func firstNonEmpty(a, b string) string {

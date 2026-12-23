@@ -4,8 +4,8 @@ const EVENT = 'sourcePrefsUpdated';
 export type SourceOverrides = Record<string, boolean>;
 
 /**
- * Per-browser overrides on top of the subscription's `isEnabled` defaults.
- * - missing key: follow the subscription's `isEnabled`
+ * Per-browser overrides on top of the subscription's `enabled` defaults.
+ * - missing key: follow the subscription's `enabled`
  * - `true`: manually enabled by the user (even if default-off in subscription)
  * - `false`: manually disabled by the user (even if default-on in subscription)
  */
@@ -73,10 +73,10 @@ export function getIncludedSourceIds(): string[] {
 }
 
 export function isSourceActive(
-  source: { id: string; isEnabled: boolean },
+  source: { id: string; enabled: boolean },
   overrides: SourceOverrides,
 ): boolean {
-  return overrides[source.id] ?? source.isEnabled;
+  return overrides[source.id] ?? source.enabled;
 }
 
 /** @returns false when the preference could not be persisted. */
@@ -91,12 +91,12 @@ export function setSourceOverride(id: string, enabled: boolean, defaultEnabled: 
 
 /** Applies the same state to a batch (enable-all / disable-all). */
 export function setSourcesOverride(
-  sources: Array<{ id: string; isEnabled: boolean }>,
+  sources: Array<{ id: string; enabled: boolean }>,
   enabled: boolean,
 ): boolean {
   const overrides = read();
   for (const s of sources) {
-    if (enabled === s.isEnabled) delete overrides[s.id];
+    if (enabled === s.enabled) delete overrides[s.id];
     else overrides[s.id] = enabled;
   }
   const stored = write(overrides);

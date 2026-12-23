@@ -49,7 +49,7 @@ export function SourcePickerSheet({
     [sources, overrides],
   );
   const hasOverrides = useMemo(
-    () => sources.some((s) => s.id in overrides && overrides[s.id] !== s.isEnabled),
+    () => sources.some((s) => s.id in overrides && overrides[s.id] !== s.enabled),
     [sources, overrides],
   );
   const visible = useMemo(() => {
@@ -59,11 +59,11 @@ export function SourcePickerSheet({
       (s) => s.name.toLowerCase().includes(keyword) || s.id.toLowerCase().includes(keyword),
     );
   }, [filter, sources]);
-  const visibleDefaultOn = visible.filter((s) => s.isEnabled);
-  const visibleDefaultOff = visible.filter((s) => !s.isEnabled);
+  const visibleDefaultOn = visible.filter((s) => s.enabled);
+  const visibleDefaultOff = visible.filter((s) => !s.enabled);
 
   const toggle = (source: SourceOption, enabled: boolean) => {
-    if (!setSourceOverride(source.id, enabled, source.isEnabled)) {
+    if (!setSourceOverride(source.id, enabled, source.enabled)) {
       toast.error('浏览器存储不可用，设置未保存');
     }
   };
@@ -84,7 +84,7 @@ export function SourcePickerSheet({
   const renderSource = (source: SourceOption): ReactNode => {
     const checkboxId = `source-toggle-${source.id}`;
     const checked = isSourceActive(source, overrides);
-    const overridden = source.id in overrides && overrides[source.id] !== source.isEnabled;
+    const overridden = source.id in overrides && overrides[source.id] !== source.enabled;
 
     return (
       <li key={source.id}>

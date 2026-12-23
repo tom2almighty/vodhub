@@ -7,11 +7,13 @@ import {
   Save,
   Search,
   ShieldAlert,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { SortableSourceTable } from '@/components/SortableSourceTable';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -39,13 +41,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useAdminSources } from '@/hooks/useSources';
 import {
+  deleteAdminSubscription,
   importAdminSources,
   probeAdminSource,
   saveAdminSources,
   syncAdminSources,
 } from '@/lib/api';
 import { queryClient, queryKeys } from '@/lib/query';
-import type { VideoSource } from '@/lib/types';
+import type { SourceBundle, SourceSubscription, VideoSource } from '@/lib/types';
 
 type StatusFilter = 'all' | 'enabled' | 'disabled' | 'ok' | 'fake-search' | 'error' | 'unchecked';
 type SyncMode = 'merge' | 'append' | 'replace';
@@ -62,38 +65,46 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
 };
 
 const SYNC_MODE_LABELS: Record<SyncMode, string> = {
-  merge: '增量合并（保留本地开关）',
+  merge: '增量合并（保留本地配置）',
   append: '仅追加新源',
   replace: '完全覆盖',
 };
 
+function formatShortUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    return u.host + (u.pathname !== '/' ? u.pathname : '');
+  } catch {
+    return raw;
+  }
+}
+
 interface SourceFormState {
   id: string;
   name: string;
-  url: string;
-  detailUrl: string;
-  timeout: string;
-  retry: string;
+  api: string;
+  timeoutMs: string;
+  retries: string;
   weight: string;
-  isEnabled: boolean;
-  useProxy: boolean;
+  enabled: boolean;
+  proxy: boolean;
 }
 
 const EMPTY_FORM: SourceFormState = {
   id: '',
   name: '',
-  url: '',
-  detailUrl: '',
-  timeout: '',
-  retry: '',
+  api: '',
+  timeoutMs: '',
+  retries: '',
   weight: '',
-  isEnabled: true,
-  useProxy: false,
+  enabled: true,
+  proxy: false,
 };
 
 export default function SourcesPage() {
   const { data, isLoading, isError, refetch } = useAdminSources();
   const [sources, setSources] = useState<VideoSource[]>([]);
+  const [subscriptions, setSubscriptions] = useState<SourceSubscription[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -107,11 +118,15 @@ export default function SourcesPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [addTab, setAddTab] = useState<AddTab>('manual');
   const [addForm, setAddForm] = useState<SourceFormState>(EMPTY_FORM);
-  const [syncPreset, setSyncPreset] = useState('jin18');
-  const [customUrl, setCustomUrl] = useState('');
+  const [syncUrl, setSyncUrl] = useState('');
+  const [syncName, setSyncName] = useState('');
   const [syncMode, setSyncMode] = useState<SyncMode>('merge');
+  const [syncProxy, setSyncProxy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncingSubId, setSyncingSubId] = useState<string | null>(null);
+  const [deletingSubId, setDeletingSubId] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
+  const [importMode, setImportMode] = useState<SyncMode>('merge');
   const [importing, setImporting] = useState(false);
 
   // Edit single source dialog
@@ -122,16 +137,9 @@ export default function SourcesPage() {
   useEffect(() => {
     if (!data) return;
     setSources(data.sources);
-    setCustomUrl(data.customUpstreamUrl || '');
-    if (
-      data.presets.length > 0 &&
-      !data.presets.some((p) => p.key === syncPreset) &&
-      syncPreset !== 'custom'
-    ) {
-      setSyncPreset(data.presets[0].key);
-    }
+    setSubscriptions(data.subscriptions ?? []);
     setDirty(false);
-  }, [data, syncPreset]);
+  }, [data]);
 
   const invalidateSources = async () => {
     await Promise.all([
@@ -142,7 +150,7 @@ export default function SourcesPage() {
 
   const stats = useMemo(() => {
     const total = sources.length;
-    const enabled = sources.filter((s) => s.isEnabled).length;
+    const enabled = sources.filter((s) => s.enabled).length;
     const bad = sources.filter((s) =>
       ['fake-search', 'error', 'empty'].includes(s.probe?.status || ''),
     ).length;
@@ -154,9 +162,9 @@ export default function SourcesPage() {
     return sources
       .map((src, index) => ({ src, index }))
       .filter(({ src }) => {
-        if (q && !`${src.name} ${src.id} ${src.url}`.toLowerCase().includes(q)) return false;
-        if (statusFilter === 'enabled') return src.isEnabled;
-        if (statusFilter === 'disabled') return !src.isEnabled;
+        if (q && !`${src.name} ${src.id} ${src.api}`.toLowerCase().includes(q)) return false;
+        if (statusFilter === 'enabled') return src.enabled;
+        if (statusFilter === 'disabled') return !src.enabled;
         if (statusFilter === 'ok') return src.probe?.status === 'ok';
         if (statusFilter === 'fake-search') return src.probe?.status === 'fake-search';
         if (statusFilter === 'error') {
@@ -170,8 +178,9 @@ export default function SourcesPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const saved = await saveAdminSources(sources, customUrl);
+      const saved = await saveAdminSources(sources);
       setSources(saved.sources);
+      setSubscriptions(saved.subscriptions ?? []);
       setDirty(false);
       await invalidateSources();
       toast.success('视频源配置已保存');
@@ -182,9 +191,15 @@ export default function SourcesPage() {
     }
   };
 
-  const handleSync = async () => {
-    if (syncPreset === 'custom' && !customUrl.trim()) {
-      toast.error('请填写自定义上游 JSON 地址');
+  const runSync = async (target: {
+    url: string;
+    name?: string;
+    proxy?: boolean;
+    subId?: string;
+  }) => {
+    const trimmedUrl = target.url.trim();
+    if (!trimmedUrl) {
+      toast.error('请填写外部配置链接');
       return;
     }
     if (
@@ -194,21 +209,53 @@ export default function SourcesPage() {
       return;
     }
     setSyncing(true);
+    if (target.subId) setSyncingSubId(target.subId);
     try {
-      const res = await syncAdminSources(
-        syncPreset === 'custom'
-          ? { url: customUrl.trim(), mode: syncMode }
-          : { preset: syncPreset, mode: syncMode },
-      );
+      const res = await syncAdminSources({
+        url: trimmedUrl,
+        name: target.name?.trim() || undefined,
+        mode: syncMode,
+        proxy: Boolean(target.proxy),
+        save: true,
+      });
       setSources(res.sources);
+      setSubscriptions(res.subscriptions ?? []);
       setDirty(false);
+      if (!target.subId) {
+        setSyncUrl('');
+        setSyncName('');
+      }
       setAddOpen(false);
       await invalidateSources();
-      toast.success(`同步完成：新增 ${res.added} 个，更新 ${res.updated} 个`);
+      toast.success(
+        `同步完成（解析 ${res.fetched} 个）：新增 ${res.added} 个，更新 ${res.updated} 个`,
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '上游同步失败');
+      toast.error(err instanceof Error ? err.message : '外部链接同步失败');
     } finally {
       setSyncing(false);
+      setSyncingSubId(null);
+    }
+  };
+
+  const handleSync = () => {
+    void runSync({ url: syncUrl, name: syncName, proxy: syncProxy });
+  };
+
+  const handleDeleteSubscription = async (sub: SourceSubscription) => {
+    if (!window.confirm(`确定移除已保存的外部链接「${sub.name}」？（已导入的视频源会保留）`)) {
+      return;
+    }
+    setDeletingSubId(sub.id);
+    try {
+      const res = await deleteAdminSubscription(sub.id);
+      setSubscriptions(res.subscriptions ?? []);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.adminSources });
+      toast.success('已移除外部链接');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeletingSubId(null);
     }
   };
 
@@ -270,9 +317,9 @@ export default function SourcesPage() {
   const handleDisableBad = () => {
     let count = 0;
     const next = sources.map((s) => {
-      if (s.isEnabled && ['fake-search', 'error', 'empty'].includes(s.probe?.status || '')) {
+      if (s.enabled && ['fake-search', 'error', 'empty'].includes(s.probe?.status || '')) {
         count++;
-        return { ...s, isEnabled: false };
+        return { ...s, enabled: false };
       }
       return s;
     });
@@ -286,28 +333,31 @@ export default function SourcesPage() {
   };
 
   const toggleAll = (enabled: boolean) => {
-    setSources((prev) => prev.map((s) => ({ ...s, isEnabled: enabled })));
+    setSources((prev) => prev.map((s) => ({ ...s, enabled })));
     setDirty(true);
   };
 
   const buildSourceFromForm = (f: SourceFormState): VideoSource | null => {
     const id = f.id.trim();
     const name = f.name.trim();
-    const url = f.url.trim();
-    if (!id || !name || !url) {
+    const api = f.api.trim();
+    if (!id || !name || !api) {
       toast.error('请填写完整的 ID、名称和 API 地址');
       return null;
     }
     const next: VideoSource = {
       id,
       name,
-      url,
-      isEnabled: f.isEnabled,
-      useProxy: f.useProxy || undefined,
+      api,
+      enabled: f.enabled,
+      proxy: f.proxy || undefined,
     };
-    if (f.detailUrl.trim()) next.detailUrl = f.detailUrl.trim();
-    if (f.timeout.trim() && Number(f.timeout) > 0) next.timeout = Math.round(Number(f.timeout));
-    if (f.retry.trim() !== '' && Number(f.retry) >= 0) next.retry = Math.round(Number(f.retry));
+    if (f.timeoutMs.trim() && Number(f.timeoutMs) > 0) {
+      next.timeoutMs = Math.max(1000, Math.min(60000, Math.round(Number(f.timeoutMs))));
+    }
+    if (f.retries.trim() !== '' && Number(f.retries) >= 0) {
+      next.retries = Math.max(0, Math.min(5, Math.round(Number(f.retries))));
+    }
     if (f.weight.trim() !== '') {
       const parsedWeight = Number.parseInt(f.weight.trim(), 10);
       if (!Number.isNaN(parsedWeight) && parsedWeight !== 0) {
@@ -339,13 +389,12 @@ export default function SourcesPage() {
     setEditForm({
       id: s.id,
       name: s.name,
-      url: s.url,
-      detailUrl: s.detailUrl || '',
-      timeout: s.timeout ? String(s.timeout) : '',
-      retry: typeof s.retry === 'number' ? String(s.retry) : '',
+      api: s.api,
+      timeoutMs: s.timeoutMs ? String(s.timeoutMs) : '',
+      retries: typeof s.retries === 'number' ? String(s.retries) : '',
       weight: s.weight ? String(s.weight) : '',
-      isEnabled: s.isEnabled,
-      useProxy: Boolean(s.useProxy),
+      enabled: s.enabled,
+      proxy: Boolean(s.proxy),
     });
     setEditOpen(true);
   };
@@ -361,16 +410,17 @@ export default function SourcesPage() {
   };
 
   const handleImport = async () => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(importText);
-    } catch {
-      toast.error('JSON 格式无效');
+    const raw = importText.trim();
+    if (!raw) return;
+    if (
+      importMode === 'replace' &&
+      !window.confirm('完全覆盖会丢失当前自定义源和开关状态，确定继续？')
+    ) {
       return;
     }
     setImporting(true);
     try {
-      const res = await importAdminSources(parsed, 'merge');
+      const res = await importAdminSources(raw, importMode);
       setSources(res.sources);
       setDirty(false);
       setAddOpen(false);
@@ -401,9 +451,7 @@ export default function SourcesPage() {
   };
 
   const toggleEnabled = (index: number, enabled: boolean) => {
-    setSources((prev) =>
-      prev.map((item, idx) => (idx === index ? { ...item, isEnabled: enabled } : item)),
-    );
+    setSources((prev) => prev.map((item, idx) => (idx === index ? { ...item, enabled } : item)));
     setDirty(true);
   };
 
@@ -424,8 +472,12 @@ export default function SourcesPage() {
   };
 
   const handleExport = () => {
-    const clean = sources.map(({ probe: _probe, ...rest }) => rest);
-    const blob = new Blob([JSON.stringify(clean, null, 2)], { type: 'application/json' });
+    const bundle: SourceBundle = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      sources: sources.map(({ probe: _probe, ...rest }) => rest),
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -433,12 +485,6 @@ export default function SourcesPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  const presets = data?.presets ?? [];
-  const selectedPresetLabel =
-    syncPreset === 'custom'
-      ? '自定义 URL'
-      : presets.find((p) => p.key === syncPreset)?.label || syncPreset;
 
   return (
     <div className="app-page mx-auto max-w-5xl space-y-5">
@@ -557,7 +603,7 @@ export default function SourcesPage() {
           size="sm"
           disabled={sources.length === 0}
           onClick={handleExport}
-          title="导出 JSON"
+          title="导出 vodhub v1 JSON"
         >
           <Download className="h-3.5 w-3.5" />
           导出
@@ -601,7 +647,7 @@ export default function SourcesPage() {
             <EmptyTitle>{sources.length === 0 ? '暂无视频源' : '没有匹配的源'}</EmptyTitle>
             <EmptyDescription>
               {sources.length === 0
-                ? '点击右上角“添加 / 导入”可快速从上游同步或手动新增'
+                ? '点击右上角“添加 / 导入”可填写外部配置链接、手动新增或导入配置'
                 : '换个筛选条件试试'}
             </EmptyDescription>
           </EmptyHeader>
@@ -627,15 +673,15 @@ export default function SourcesPage() {
           <DialogHeader>
             <DialogTitle>添加与导入视频源</DialogTitle>
             <DialogDescription>
-              支持手动新增单源、从上游一键同步或粘贴 JSON 批量导入。
+              支持手动新增单源、添加外部订阅链接拉取或粘贴配置批量导入。
             </DialogDescription>
           </DialogHeader>
 
           <Tabs value={addTab} onValueChange={(v) => setAddTab(v as AddTab)}>
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="manual">手动添加</TabsTrigger>
-              <TabsTrigger value="sync">上游同步</TabsTrigger>
-              <TabsTrigger value="import">JSON 导入</TabsTrigger>
+              <TabsTrigger value="sync">外部订阅</TabsTrigger>
+              <TabsTrigger value="import">导入配置</TabsTrigger>
             </TabsList>
 
             {/* Fixed-height body prevents layout jump when switching tabs */}
@@ -670,25 +716,14 @@ export default function SourcesPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="add-url">API 地址 (url)</Label>
+                      <Label htmlFor="add-api">API 地址</Label>
                       <Input
-                        id="add-url"
+                        id="add-api"
                         type="url"
                         required
-                        value={addForm.url}
-                        onChange={(e) => setAddForm((f) => ({ ...f, url: e.target.value }))}
+                        value={addForm.api}
+                        onChange={(e) => setAddForm((f) => ({ ...f, api: e.target.value }))}
                         placeholder="https://example.com/api.php/provide/vod"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="add-detail">详情地址 (detailUrl，可选)</Label>
-                      <Input
-                        id="add-detail"
-                        type="url"
-                        value={addForm.detailUrl}
-                        onChange={(e) => setAddForm((f) => ({ ...f, detailUrl: e.target.value }))}
-                        placeholder="留空则使用主 API 地址"
                       />
                     </div>
 
@@ -706,26 +741,27 @@ export default function SourcesPage() {
                         />
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="add-timeout">超时 ms</Label>
+                        <Label htmlFor="add-timeout">超时 (ms)</Label>
                         <Input
                           id="add-timeout"
                           type="number"
                           min={1000}
+                          max={60000}
                           step={500}
-                          value={addForm.timeout}
-                          onChange={(e) => setAddForm((f) => ({ ...f, timeout: e.target.value }))}
+                          value={addForm.timeoutMs}
+                          onChange={(e) => setAddForm((f) => ({ ...f, timeoutMs: e.target.value }))}
                           placeholder="10000"
                         />
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="add-retry">重试次数</Label>
+                        <Label htmlFor="add-retries">重试次数</Label>
                         <Input
-                          id="add-retry"
+                          id="add-retries"
                           type="number"
                           min={0}
                           max={5}
-                          value={addForm.retry}
-                          onChange={(e) => setAddForm((f) => ({ ...f, retry: e.target.value }))}
+                          value={addForm.retries}
+                          onChange={(e) => setAddForm((f) => ({ ...f, retries: e.target.value }))}
                           placeholder="1"
                         />
                       </div>
@@ -739,9 +775,9 @@ export default function SourcesPage() {
                         <Switch
                           id="add-enabled"
                           size="sm"
-                          checked={addForm.isEnabled}
+                          checked={addForm.enabled}
                           onCheckedChange={(checked) =>
-                            setAddForm((f) => ({ ...f, isEnabled: checked }))
+                            setAddForm((f) => ({ ...f, enabled: checked }))
                           }
                         />
                       </div>
@@ -759,9 +795,9 @@ export default function SourcesPage() {
                         <Switch
                           id="add-proxy"
                           size="sm"
-                          checked={addForm.useProxy}
+                          checked={addForm.proxy}
                           onCheckedChange={(checked) =>
-                            setAddForm((f) => ({ ...f, useProxy: checked }))
+                            setAddForm((f) => ({ ...f, proxy: checked }))
                           }
                         />
                       </div>
@@ -780,48 +816,179 @@ export default function SourcesPage() {
               <TabsContent value="sync" className="m-0 flex h-full flex-col overflow-hidden">
                 <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-0.5 py-0.5">
                   <div className="space-y-1.5">
-                    <Label>上游配置源</Label>
-                    <Select
-                      value={syncPreset}
-                      onValueChange={(v) => {
-                        if (v) setSyncPreset(v);
-                      }}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>{selectedPresetLabel}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {presets.map((p) => (
-                          <SelectItem key={p.key} value={p.key}>
-                            {p.label}
-                          </SelectItem>
-                        ))}
-                        <SelectItem value="custom">自定义 URL</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sync-custom">自定义上游 JSON 地址</Label>
+                    <Label htmlFor="sync-url">外部配置链接 (URL)</Label>
                     <Input
-                      id="sync-custom"
-                      value={customUrl}
-                      onChange={(e) => setCustomUrl(e.target.value)}
-                      disabled={syncPreset !== 'custom'}
-                      placeholder="https://example.com/sources.json"
+                      id="sync-url"
+                      type="url"
+                      value={syncUrl}
+                      onChange={(e) => setSyncUrl(e.target.value)}
+                      placeholder="https://example.com/sources.json 或 .txt 订阅"
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <Label>合并策略</Label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="sync-name">备注名称（可选）</Label>
+                      <Input
+                        id="sync-name"
+                        value={syncName}
+                        onChange={(e) => setSyncName(e.target.value)}
+                        placeholder="留空自动取域名"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>合并策略</Label>
+                      <Select
+                        value={syncMode}
+                        onValueChange={(v) => {
+                          if (v) setSyncMode(v as SyncMode);
+                        }}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue>{SYNC_MODE_LABELS[syncMode]}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(Object.entries(SYNC_MODE_LABELS) as Array<[SyncMode, string]>).map(
+                            ([k, label]) => (
+                              <SelectItem key={k} value={k}>
+                                {label}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between rounded-md border border-border px-3 py-2"
+                    title={
+                      data?.hasUpstreamProxy
+                        ? '拉取此外部配置链接时走 UPSTREAM_PROXY'
+                        : '需在环境变量配置 UPSTREAM_PROXY 后生效'
+                    }
+                  >
+                    <Label htmlFor="sync-proxy" className="cursor-pointer text-sm">
+                      拉取走代理
+                    </Label>
+                    <Switch
+                      id="sync-proxy"
+                      size="sm"
+                      checked={syncProxy}
+                      onCheckedChange={setSyncProxy}
+                    />
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    支持解析 vodhub v1 配置、常见 api_site 对象格式及 Base58
+                    订阅文本；增量合并会保留本地权重、开关、代理与排序。
+                  </p>
+
+                  {subscriptions.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        已保存的外部链接（{subscriptions.length}）
+                      </p>
+                      <ul className="space-y-1.5">
+                        {subscriptions.map((sub) => (
+                          <li
+                            key={sub.id}
+                            className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/25 px-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-sm font-medium">{sub.name}</span>
+                                {sub.proxy && (
+                                  <Badge
+                                    variant="outline"
+                                    className="shrink-0 text-[10px] text-muted-foreground"
+                                  >
+                                    代理
+                                  </Badge>
+                                )}
+                              </div>
+                              <p
+                                className="truncate font-mono text-xs text-muted-foreground"
+                                title={sub.url}
+                              >
+                                {formatShortUrl(sub.url)}
+                                {sub.lastCount ? ` · ${sub.lastCount} 个源` : ''}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                disabled={syncing || deletingSubId === sub.id}
+                                onClick={() =>
+                                  void runSync({
+                                    url: sub.url,
+                                    name: sub.name,
+                                    proxy: sub.proxy,
+                                    subId: sub.id,
+                                  })
+                                }
+                                title="按当前合并策略重新同步"
+                                aria-label={`同步 ${sub.name}`}
+                              >
+                                {syncingSubId === sub.id ? (
+                                  <Spinner className="size-3.5" />
+                                ) : (
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={syncing || deletingSubId === sub.id}
+                                onClick={() => void handleDeleteSubscription(sub)}
+                                title="移除此链接"
+                                aria-label={`删除 ${sub.name}`}
+                                className="text-muted-foreground hover:text-destructive"
+                              >
+                                {deletingSubId === sub.id ? (
+                                  <Spinner className="size-3.5" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-3 flex shrink-0 justify-end gap-2 border-t border-border pt-3">
+                  <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
+                    取消
+                  </Button>
+                  <Button disabled={syncing || !syncUrl.trim()} onClick={handleSync}>
+                    {syncing && !syncingSubId ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                    拉取并同步
+                  </Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="import" className="m-0 flex h-full flex-col overflow-hidden">
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-0.5 py-0.5">
+                  <div className="flex shrink-0 items-center justify-between gap-3">
+                    <Label htmlFor="import-content">配置内容（JSON 或 Base58）</Label>
                     <Select
-                      value={syncMode}
+                      value={importMode}
                       onValueChange={(v) => {
-                        if (v) setSyncMode(v as SyncMode);
+                        if (v) setImportMode(v as SyncMode);
                       }}
                     >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>{SYNC_MODE_LABELS[syncMode]}</SelectValue>
+                      <SelectTrigger className="h-8 w-44" aria-label="导入合并策略">
+                        <SelectValue>{SYNC_MODE_LABELS[importMode]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {(Object.entries(SYNC_MODE_LABELS) as Array<[SyncMode, string]>).map(
@@ -834,34 +1001,11 @@ export default function SourcesPage() {
                       </SelectContent>
                     </Select>
                   </div>
-
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    支持 OuonNkiTV 数组格式和 LunaTV api_site
-                    对象格式，增量合并会保留已有开关与排序。
-                  </p>
-                </div>
-
-                <div className="mt-3 flex shrink-0 justify-end gap-2 border-t border-border pt-3">
-                  <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
-                    取消
-                  </Button>
-                  <Button disabled={syncing} onClick={handleSync}>
-                    {syncing ? <Spinner className="size-3.5" /> : <RefreshCw className="h-4 w-4" />}
-                    开始同步
-                  </Button>
-                </div>
-              </TabsContent>
-
-              <TabsContent value="import" className="m-0 flex h-full flex-col overflow-hidden">
-                <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden px-0.5 py-0.5">
-                  <Label htmlFor="import-json" className="shrink-0">
-                    JSON 内容
-                  </Label>
                   <Textarea
-                    id="import-json"
+                    id="import-content"
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
-                    placeholder='[{"id":"demo","name":"示例","url":"https://example.com/api.php/provide/vod","isEnabled":true}]'
+                    placeholder='{"version":1,"sources":[{"id":"demo","name":"示例","api":"https://example.com/api.php/provide/vod","enabled":true}]}'
                     className="min-h-0 flex-1 resize-none overflow-y-auto field-sizing-fixed font-mono text-xs"
                   />
                 </div>
@@ -871,7 +1015,7 @@ export default function SourcesPage() {
                   </Button>
                   <Button disabled={importing || !importText.trim()} onClick={handleImport}>
                     {importing ? <Spinner className="size-3.5" /> : <Upload className="h-4 w-4" />}
-                    导入并合并
+                    导入配置
                   </Button>
                 </div>
               </TabsContent>
@@ -905,24 +1049,13 @@ export default function SourcesPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="edit-url">API 地址 (url)</Label>
+              <Label htmlFor="edit-api">API 地址</Label>
               <Input
-                id="edit-url"
+                id="edit-api"
                 type="url"
                 required
-                value={editForm.url}
-                onChange={(e) => setEditForm((f) => ({ ...f, url: e.target.value }))}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-detail">详情地址 (detailUrl，可选)</Label>
-              <Input
-                id="edit-detail"
-                type="url"
-                value={editForm.detailUrl}
-                onChange={(e) => setEditForm((f) => ({ ...f, detailUrl: e.target.value }))}
-                placeholder="留空则使用主 API 地址"
+                value={editForm.api}
+                onChange={(e) => setEditForm((f) => ({ ...f, api: e.target.value }))}
               />
             </div>
 
@@ -940,26 +1073,27 @@ export default function SourcesPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-timeout">超时 ms</Label>
+                <Label htmlFor="edit-timeout">超时 (ms)</Label>
                 <Input
                   id="edit-timeout"
                   type="number"
                   min={1000}
+                  max={60000}
                   step={500}
-                  value={editForm.timeout}
-                  onChange={(e) => setEditForm((f) => ({ ...f, timeout: e.target.value }))}
+                  value={editForm.timeoutMs}
+                  onChange={(e) => setEditForm((f) => ({ ...f, timeoutMs: e.target.value }))}
                   placeholder="10000"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="edit-retry">重试次数</Label>
+                <Label htmlFor="edit-retries">重试次数</Label>
                 <Input
-                  id="edit-retry"
+                  id="edit-retries"
                   type="number"
                   min={0}
                   max={5}
-                  value={editForm.retry}
-                  onChange={(e) => setEditForm((f) => ({ ...f, retry: e.target.value }))}
+                  value={editForm.retries}
+                  onChange={(e) => setEditForm((f) => ({ ...f, retries: e.target.value }))}
                   placeholder="1"
                 />
               </div>
@@ -973,8 +1107,8 @@ export default function SourcesPage() {
                 <Switch
                   id="edit-enabled"
                   size="sm"
-                  checked={editForm.isEnabled}
-                  onCheckedChange={(checked) => setEditForm((f) => ({ ...f, isEnabled: checked }))}
+                  checked={editForm.enabled}
+                  onCheckedChange={(checked) => setEditForm((f) => ({ ...f, enabled: checked }))}
                 />
               </div>
               <div
@@ -991,8 +1125,8 @@ export default function SourcesPage() {
                 <Switch
                   id="edit-proxy"
                   size="sm"
-                  checked={editForm.useProxy}
-                  onCheckedChange={(checked) => setEditForm((f) => ({ ...f, useProxy: checked }))}
+                  checked={editForm.proxy}
+                  onCheckedChange={(checked) => setEditForm((f) => ({ ...f, proxy: checked }))}
                 />
               </div>
             </div>

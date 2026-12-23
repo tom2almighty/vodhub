@@ -63,7 +63,7 @@ func (s *Server) selectActiveSources(excluded, included map[string]struct{}) []s
 	for _, src := range all {
 		_, isEx := excluded[src.ID]
 		_, isIn := included[src.ID]
-		if (src.IsEnabled || isIn) && !isEx {
+		if (src.Enabled || isIn) && !isEx {
 			active = append(active, src)
 		}
 	}

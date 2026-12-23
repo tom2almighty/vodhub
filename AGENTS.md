@@ -31,7 +31,7 @@ vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built
 - `cmd/vodhub/main.go` — entrypoint, `log/slog` JSON logger, source store bootstrap, graceful HTTP shutdown.
 - `internal/config/` — environment and optional `.env` loader.
 - `internal/auth/` — HMAC-SHA256 tokens, dual-role password auth (`ADMIN_PASSWORD` → `admin`, optional `ACCESS_PASSWORD` → `viewer`), IP login rate limiter.
-- `internal/store/` — thread-safe atomic JSON persistence (`DATA_DIR/sources.json`), OuonNkiTV/LunaTV parser, merge strategies.
+- `internal/store/` — thread-safe atomic JSON persistence (`DATA_DIR/sources.json`), versioned `vodhub` v1 schema with automatic legacy migration, external source parser (`vodhub` v1 / ordered `api_site` / generic array / Base58), subscription management, and merge strategies.
 - `internal/cms/` — native Go MacCMS client (concurrent streaming search, relevance scoring/filtering, `vod_play_url` parsing, per-source optional `UPSTREAM_PROXY` for API metadata only, and real/fake-search probing).
 - `internal/douban/` — Douban recommendations & category proxy with bounded singleflight TTL cache.
 - `internal/proxy/` — image proxy with host allowlist, DNS-resolved private/loopback/metadata IP blocking, redirect re-validation, and 8 MB body cap.
@@ -42,5 +42,5 @@ vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built
 
 - **Dual roles**: `ADMIN_PASSWORD` grants `admin` access (`/sources` & `/api/admin/*`); optional `ACCESS_PASSWORD` grants `viewer` access (temporary browser-local source overrides only, `/api/admin/*` returns `403`).
 - **Browser-local user data**: Watch history, search history, and temporary source overrides live in each browser's `localStorage` so shared viewer sessions never mix.
-- **API-only proxy**: `UPSTREAM_PROXY` + per-source `useProxy` only proxy MacCMS JSON API calls; video streams always play directly from the browser.
+- **API-only proxy**: `UPSTREAM_PROXY` + per-source `proxy` only proxy MacCMS JSON API calls; video streams always play directly from the browser.
 - **Shadcn / Base UI**: `web/components.json` uses `style: "base-nova"`. Put `isolate z-50` on Base UI `Positioner`, not `Popup`.

@@ -140,11 +140,15 @@ func (c *Client) DirectHTTPClient() *http.Client {
 	return c.directClient
 }
 
-func (c *Client) clientFor(src store.VideoSource) *http.Client {
-	if src.UseProxy && c.proxyClient != nil {
+func (c *Client) HTTPClient(useProxy bool) *http.Client {
+	if useProxy && c.proxyClient != nil {
 		return c.proxyClient
 	}
 	return c.directClient
+}
+
+func (c *Client) clientFor(src store.VideoSource) *http.Client {
+	return c.HTTPClient(src.Proxy)
 }
 
 func buildProxyTransport(raw string) (*http.Transport, bool) {
@@ -313,12 +317,12 @@ func mapItem(raw rawCMSItem, src store.VideoSource) SearchResult {
 
 func (c *Client) fetchCMSList(ctx context.Context, src store.VideoSource, targetURL string, overrideRetry *int) ([]rawCMSItem, error) {
 	timeout := defaultSourceTimeout
-	if src.Timeout > 0 {
-		timeout = time.Duration(src.Timeout) * time.Millisecond
+	if src.TimeoutMs > 0 {
+		timeout = time.Duration(src.TimeoutMs) * time.Millisecond
 	}
 	retries := defaultRetryCount
-	if src.Retry != nil {
-		retries = *src.Retry
+	if src.Retries != nil {
+		retries = *src.Retries
 	}
 	if overrideRetry != nil {
 		retries = *overrideRetry
@@ -383,7 +387,7 @@ func (c *Client) fetchCMSList(ctx context.Context, src store.VideoSource, target
 
 // SearchSourceRaw queries a single source without relevance filtering (used by probe).
 func (c *Client) SearchSourceRaw(ctx context.Context, query string, src store.VideoSource, retries int) ([]SearchResult, error) {
-	raw, err := c.fetchCMSList(ctx, src, BuildSearchURL(src.URL, query, 1), &retries)
+	raw, err := c.fetchCMSList(ctx, src, BuildSearchURL(src.API, query, 1), &retries)
 	if err != nil {
 		return nil, err
 	}
@@ -399,11 +403,7 @@ func (c *Client) GetDetail(ctx context.Context, src store.VideoSource, id string
 	if id == "" || !validIDPattern.MatchString(id) {
 		return nil, errors.New("无效的视频 ID")
 	}
-	baseURL := src.DetailURL
-	if baseURL == "" {
-		baseURL = src.URL
-	}
-	raw, err := c.fetchCMSList(ctx, src, BuildDetailURL(baseURL, id), nil)
+	raw, err := c.fetchCMSList(ctx, src, BuildDetailURL(src.API, id), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,7 @@ func (c *Client) AggregatedSearchStream(
 				return
 			}
 
-			raw, err := c.fetchCMSList(searchCtx, s, BuildSearchURL(s.URL, query, 1), nil)
+			raw, err := c.fetchCMSList(searchCtx, s, BuildSearchURL(s.API, query, 1), nil)
 			if err == nil && len(raw) > 0 {
 				mapped := make([]SearchResult, 0, len(raw))
 				for _, item := range raw {

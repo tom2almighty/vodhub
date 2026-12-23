@@ -12,33 +12,40 @@ export interface ProbeInfo {
 export interface VideoSource {
   id: string;
   name: string;
-  url: string;
-  detailUrl?: string;
-  timeout?: number;
-  retry?: number;
+  api: string;
+  enabled: boolean;
   weight?: number;
-  isEnabled: boolean;
-  useProxy?: boolean;
+  proxy?: boolean;
+  timeoutMs?: number;
+  retries?: number;
   probe?: ProbeInfo;
 }
 
 export interface SourceOption {
   id: string;
   name: string;
-  isEnabled: boolean;
+  enabled: boolean;
   weight?: number;
 }
 
-export interface UpstreamPreset {
-  key: string;
-  label: string;
+export interface SourceSubscription {
+  id: string;
+  name: string;
   url: string;
+  proxy?: boolean;
+  lastSyncedAt?: string;
+  lastCount?: number;
+}
+
+export interface SourceBundle {
+  version: 1;
+  exportedAt: string;
+  sources: Array<Omit<VideoSource, 'probe'>>;
 }
 
 export interface AdminSourcesPayload {
   sources: VideoSource[];
-  customUpstreamUrl: string;
-  presets: UpstreamPreset[];
+  subscriptions: SourceSubscription[];
   hasUpstreamProxy: boolean;
 }
 

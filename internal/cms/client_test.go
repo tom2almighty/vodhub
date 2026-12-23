@@ -1,6 +1,9 @@
 package cms
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"vodhub/internal/store"
@@ -61,5 +64,35 @@ func TestBuildSearchURL(t *testing.T) {
 	u2 := BuildSearchURL("https://jyzyapi.com/provide/vod/from/jinyingyun/at/json", "test", 2)
 	if u2 != "https://jyzyapi.com/provide/vod/from/jinyingyun/at/json?ac=videolist&wd=test&pg=2" {
 		t.Fatalf("unexpected custom path url: %s", u2)
+	}
+}
+
+func TestGetDetailUsesAPI(t *testing.T) {
+	var gotPath, gotAc, gotIDs string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAc = r.URL.Query().Get("ac")
+		gotIDs = r.URL.Query().Get("ids")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"list":[{"vod_id":"42","vod_name":"庆余年","vod_play_from":"m3u8","vod_play_url":"第1集$https://cdn.example/1.m3u8"}]}`))
+	}))
+	defer srv.Close()
+
+	client := NewClient(2, 5*defaultSourceTimeout, "")
+	src := store.VideoSource{
+		ID:      "demo",
+		Name:    "示例源",
+		API:     srv.URL + "/api.php/provide/vod",
+		Enabled: true,
+	}
+	detail, err := client.GetDetail(context.Background(), src, "42")
+	if err != nil {
+		t.Fatalf("GetDetail failed: %v", err)
+	}
+	if detail == nil || detail.ID != "42" || len(detail.Episodes) != 1 {
+		t.Fatalf("unexpected detail: %+v", detail)
+	}
+	if gotPath != "/api.php/provide/vod" || gotAc != "videolist" || gotIDs != "42" {
+		t.Fatalf("unexpected request: path=%q ac=%q ids=%q", gotPath, gotAc, gotIDs)
 	}
 }
