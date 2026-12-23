@@ -17,6 +17,7 @@ const SKIN_STYLE = {
   '--media-border-radius': '0px',
   '--media-border-color': 'transparent',
   '--media-font-family': 'var(--font-sans)',
+  '--media-object-fit': 'contain',
 } as React.CSSProperties;
 
 const DEFAULT_VOLUME = 0.7;
@@ -288,6 +289,7 @@ export function VideoPlayer({
     src,
     autoPlay: true,
     playsInline: true,
+    className: 'h-full w-full object-contain',
     onLoadedMetadata: handleLoadedMetadata,
     onCanPlay: handleCanPlay,
     onTimeUpdate: handleTimeUpdate,

@@ -496,10 +496,10 @@ export default function PlayPage() {
       className={cn(
         'relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-foreground shadow-lg dark:bg-background',
         isPortrait
-          ? 'aspect-[9/14] max-h-[72svh]'
+          ? 'aspect-[9/14] max-w-[calc(72svh*9/14)]'
           : effectiveTheaterMode
-            ? 'aspect-video max-h-[80svh]'
-            : 'aspect-video max-h-[76svh]',
+            ? 'aspect-video max-w-[calc((100svh-7rem)*16/9)]'
+            : 'aspect-video',
       )}
     >
       <div className="absolute inset-0 bg-foreground dark:bg-background">
