@@ -107,11 +107,12 @@ type Client struct {
 	concurrency   int
 	searchTimeout time.Duration
 
-	catMu         sync.Mutex
-	classCache    map[string]classCacheEntry
-	classInflight map[string]*classInflightCall
-	pageCache     map[string]pageCacheEntry
-	pageInflight  map[string]*pageInflightCall
+	catMu            sync.Mutex
+	catalogCachePath string
+	classCache       map[string]classCacheEntry
+	classInflight    map[string]*classInflightCall
+	pageCache        map[string]pageCacheEntry
+	pageInflight     map[string]*pageInflightCall
 }
 
 func NewClient(concurrency int, searchTimeout time.Duration, upstreamProxy string) *Client {

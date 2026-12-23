@@ -175,36 +175,52 @@
 @utility app-container {
   margin-inline: auto;
   width: 100%;
-  max-width: 88rem;
+  max-width: 100rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+@media (min-width: 640px) {
+  .app-container {
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+  }
+}
+@media (min-width: 1024px) {
+  .app-container {
+    padding-left: max(2rem, env(safe-area-inset-left));
+    padding-right: max(2rem, env(safe-area-inset-right));
+  }
 }
 
 @utility app-page {
   margin-inline: auto;
   width: 100%;
-  max-width: 88rem;
+  max-width: 100rem;
   /* iPhone Duo's safe-area insets are asymmetric (a reserved region sits on one
      side), so every edge is handled on its own — never a symmetric shorthand.
      All of these resolve to 0 on devices without insets. */
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
-  padding-top: calc(5rem + env(safe-area-inset-top));
+  padding-top: calc(4.5rem + env(safe-area-inset-top));
   /* Extra bottom space on mobile clears the floating BottomTabBar + safe area. */
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
-@media (min-width: 768px) {
+@media (min-width: 640px) {
   .app-page {
-    padding-left: max(2.5rem, env(safe-area-inset-left));
-    padding-right: max(2.5rem, env(safe-area-inset-right));
-    padding-top: calc(5.5rem + env(safe-area-inset-top));
-    padding-bottom: 5rem;
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
   }
 }
-@media (min-width: 1280px) {
+@media (min-width: 768px) {
   .app-page {
-    padding-left: max(3.5rem, env(safe-area-inset-left));
-    padding-right: max(3.5rem, env(safe-area-inset-right));
-    padding-top: calc(6rem + env(safe-area-inset-top));
-    padding-bottom: 6rem;
+    padding-top: calc(4.75rem + env(safe-area-inset-top));
+    padding-bottom: 3rem;
+  }
+}
+@media (min-width: 1024px) {
+  .app-page {
+    padding-left: max(2rem, env(safe-area-inset-left));
+    padding-right: max(2rem, env(safe-area-inset-right));
   }
 }
 

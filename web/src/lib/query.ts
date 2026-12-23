@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import type { DoubanKind } from './types';
+import type { DiscoverKind, DoubanKind } from './types';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +28,10 @@ export const queryKeys = {
   shortDramaHome: ['short-drama', 'list', { channel: 'hot-drama', genre: '', page: 1 }] as const,
   shortDramaList: (params: { channel: string; genre: string }) =>
     ['short-drama', 'list', params] as const,
+  cmsCatalogSources: (kind: DiscoverKind, prefsKey = '') =>
+    ['cms-catalog', 'sources', kind, prefsKey] as const,
+  cmsCatalogItems: (params: { source: string; category: string }) =>
+    ['cms-catalog', 'items', params] as const,
   cmsShortDramaSources: ['cms-short-drama', 'sources'] as const,
   cmsShortDramaItems: (params: { source: string; category: string }) =>
     ['cms-short-drama', 'items', params] as const,

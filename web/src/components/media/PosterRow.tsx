@@ -61,7 +61,7 @@ export function PosterRow({ children, label }: PosterRowProps) {
             // Prefer the child's own key over the array index so list changes
             // don't remount every slide.
             key={isValidElement(child) ? (child.key ?? `slide-${i}`) : `slide-${i}`}
-            className="basis-[34%] pl-3 sm:basis-[26%] md:basis-[22%] lg:basis-[18%] xl:basis-[14%]"
+            className="basis-[34%] pl-3 sm:basis-[25%] md:basis-[20%] lg:basis-[16.666%] xl:basis-[12.5%]"
           >
             {child}
           </CarouselItem>

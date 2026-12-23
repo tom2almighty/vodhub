@@ -1,11 +1,11 @@
 import { ArrowUpDown, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useSearchDialog } from '@/hooks/useSearchDialog';
 import { cn } from '@/lib/utils';
 
 const CHUNK_SIZE = 30;
@@ -41,6 +41,7 @@ export function PlaybackPanel({
   onSourceChange,
   className,
 }: PlaybackPanelProps) {
+  const { openSearch } = useSearchDialog();
   const currentKey = `${currentSource}+${currentId}`;
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [reversed, setReversed] = useState(false);
@@ -209,10 +210,10 @@ export function PlaybackPanel({
             {availableSources.length <= 1 && title.trim() && (
               <div className="px-3 pb-3">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  nativeButton={false}
-                  render={<Link to={`/search?q=${encodeURIComponent(title.trim())}`} />}
+                  onClick={() => openSearch(title.trim())}
                   className="w-full gap-1.5"
                 >
                   <Search className="h-3.5 w-3.5" />

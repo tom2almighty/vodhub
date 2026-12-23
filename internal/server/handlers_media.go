@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"vodhub/internal/cms"
 	"vodhub/internal/shortdrama"
 )
 
@@ -83,18 +84,29 @@ func (s *Server) handleShortDramaList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-func (s *Server) handleCMSShortDramaSources(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCMSCatalogSources(w http.ResponseWriter, r *http.Request) {
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	if kind == "" {
+		kind = "movie"
+	}
+	if !cms.IsValidCatalogKind(kind) {
+		writeError(w, http.StatusBadRequest, "INVALID_KIND", "无效的频道类型")
+		return
+	}
+	refreshRaw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("refresh")))
+	forceRefresh := refreshRaw == "1" || refreshRaw == "true"
+
 	active := s.selectActiveSources(
 		parseIDSet(r.URL.Query().Get("exclude")),
 		parseIDSet(r.URL.Query().Get("include")),
 	)
-	discovered := s.cms.DiscoverShortDramaSources(r.Context(), active)
+	discovered := s.cms.DiscoverCatalogSources(r.Context(), active, kind, forceRefresh)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sources": discovered,
 	})
 }
 
-func (s *Server) handleCMSShortDramaItems(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCMSCatalogItems(w http.ResponseWriter, r *http.Request) {
 	sourceID := strings.TrimSpace(r.URL.Query().Get("source"))
 	if sourceID == "" {
 		writeError(w, http.StatusBadRequest, "MISSING_SOURCE", "缺少 source 参数")
@@ -113,11 +125,28 @@ func (s *Server) handleCMSShortDramaItems(w http.ResponseWriter, r *http.Request
 
 	data, err := s.cms.FetchCatalogPage(r.Context(), src, category, page)
 	if err != nil {
-		s.logger.Error("cms short drama items failed", "source", sourceID, "category", category, "page", page, "error", err)
-		writeError(w, http.StatusBadGateway, "UPSTREAM_ERROR", "获取站内短剧列表失败，请稍后重试")
+		s.logger.Error("cms catalog items failed", "source", sourceID, "category", category, "page", page, "error", err)
+		writeError(w, http.StatusBadGateway, "UPSTREAM_ERROR", "获取站内片库列表失败，请稍后重试")
 		return
 	}
 	writeJSON(w, http.StatusOK, data)
+}
+
+func (s *Server) handleCMSShortDramaSources(w http.ResponseWriter, r *http.Request) {
+	refreshRaw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("refresh")))
+	forceRefresh := refreshRaw == "1" || refreshRaw == "true"
+	active := s.selectActiveSources(
+		parseIDSet(r.URL.Query().Get("exclude")),
+		parseIDSet(r.URL.Query().Get("include")),
+	)
+	discovered := s.cms.DiscoverCatalogSources(r.Context(), active, "short", forceRefresh)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sources": discovered,
+	})
+}
+
+func (s *Server) handleCMSShortDramaItems(w http.ResponseWriter, r *http.Request) {
+	s.handleCMSCatalogItems(w, r)
 }
 
 func (s *Server) handleImageProxy(w http.ResponseWriter, r *http.Request) {

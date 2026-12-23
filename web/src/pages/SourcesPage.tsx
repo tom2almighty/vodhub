@@ -487,7 +487,7 @@ export default function SourcesPage() {
   };
 
   return (
-    <div className="app-page mx-auto max-w-5xl space-y-5">
+    <div className="app-page space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

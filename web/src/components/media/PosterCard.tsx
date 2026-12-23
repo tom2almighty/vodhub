@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { useSearchDialog } from '@/hooks/useSearchDialog';
 import { createPlaySession } from '@/lib/api';
 import { deletePlayRecord } from '@/lib/storage';
 import type { PlaySessionPayload, SearchResult } from '@/lib/types';
@@ -70,6 +71,7 @@ function PosterCardImpl(props: PosterCardProps) {
   } = props;
 
   const navigate = useNavigate();
+  const { openSearch } = useSearchDialog();
   const [routing, setRouting] = useState(false);
 
   const isDiscovery = variant === 'douban' || variant === 'short';
@@ -78,7 +80,7 @@ function PosterCardImpl(props: PosterCardProps) {
     if (isDiscovery) {
       const keyword = (title || query || '').trim();
       if (!keyword) return;
-      navigate(`/search?q=${encodeURIComponent(keyword)}`);
+      openSearch(keyword);
       return;
     }
     if (routing) return;
@@ -116,13 +118,25 @@ function PosterCardImpl(props: PosterCardProps) {
       }
       const data = await createPlaySession(payload);
       sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
-      navigate('/play');
+      navigate('/play', { state: { ts: Date.now() } });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '加载播放源失败');
     } finally {
       setRouting(false);
     }
-  }, [isDiscovery, title, year, query, episodes, source, id, candidates, navigate, routing]);
+  }, [
+    isDiscovery,
+    openSearch,
+    title,
+    year,
+    query,
+    episodes,
+    source,
+    id,
+    candidates,
+    navigate,
+    routing,
+  ]);
 
   const handleDelete = useCallback(
     (e: React.MouseEvent) => {

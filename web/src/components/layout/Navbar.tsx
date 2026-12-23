@@ -1,10 +1,11 @@
-import { LogOut, Settings2 } from 'lucide-react';
+import { Clock, LogOut, Search, Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { SourcePickerSheet } from '@/components/SourcePickerSheet';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
+import { useSearchDialog } from '@/hooks/useSearchDialog';
 import { cn } from '@/lib/utils';
 import { BrandMark } from './BrandMark';
 import { NAV_LINKS } from './navLinks';
@@ -40,6 +41,7 @@ function NavLinks({ pathname }: { pathname: string }) {
 export function Navbar() {
   const location = useLocation();
   const { logout, isAdmin } = useAuth();
+  const { openSearch } = useSearchDialog();
   const [scrolled, setScrolled] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -51,6 +53,7 @@ export function Navbar() {
   }, []);
 
   const onSourcesPage = location.pathname === '/sources';
+  const onHistoryPage = location.pathname === '/history';
 
   return (
     <nav
@@ -64,12 +67,47 @@ export function Navbar() {
         'data-[scrolled=false]:bg-background/40 data-[scrolled=false]:backdrop-blur-sm',
       )}
     >
-      <div className="app-container flex h-14 items-center gap-3 px-4 md:px-10 lg:px-14">
-        <div className="flex min-w-0 flex-1 items-center gap-5">
+      <div className="app-container flex h-14 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-4 lg:gap-5">
           <BrandMark />
           <NavLinks pathname={location.pathname} />
         </div>
         <div className="flex items-center gap-0.5 sm:gap-1">
+          <button
+            type="button"
+            onClick={() => openSearch()}
+            aria-label="搜索片名"
+            className="mr-1 hidden h-8 w-40 cursor-pointer items-center gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:flex lg:w-52"
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <span className="flex-1 truncate text-left">搜索片名...</span>
+            <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 font-sans text-[10px] leading-none text-muted-foreground lg:inline-block">
+              /
+            </kbd>
+          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground md:hidden"
+            aria-label="搜索"
+            title="搜索"
+            onClick={() => openSearch()}
+          >
+            <Search className="h-4 w-4" />
+          </Button>
+          <Button
+            variant={onHistoryPage ? 'secondary' : 'ghost'}
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/history" />}
+            className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+            aria-label="观看历史"
+            title="观看历史"
+          >
+            <Clock className="h-4 w-4" />
+            <span className="hidden text-xs xl:inline">历史</span>
+          </Button>
           {isAdmin ? (
             <Button
               variant={onSourcesPage ? 'secondary' : 'ghost'}

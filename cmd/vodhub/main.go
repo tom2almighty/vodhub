@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -37,6 +38,7 @@ func main() {
 	}
 
 	cmsClient := cms.NewClient(cfg.SearchConcurrency, cfg.SearchTimeout, cfg.UpstreamProxy)
+	cmsClient.LoadCatalogCache(filepath.Join(cfg.DataDir, "catalog-cache.json"))
 
 	// Optional one-time bootstrap from SOURCES_URL / SOURCES_JSON when empty.
 	seedCtx, seedCancel := context.WithTimeout(context.Background(), 20*time.Second)

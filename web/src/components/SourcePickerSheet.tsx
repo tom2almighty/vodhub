@@ -233,7 +233,7 @@ export function SourcePickerSheet({
   );
 }
 
-export function SourceFilter() {
+export function SourceFilter({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const { data: sources = [] } = useSources();
   const overrides = useSourcePrefs();
@@ -244,14 +244,15 @@ export function SourceFilter() {
       <Button
         type="button"
         variant="outline"
-        className="h-12 shrink-0 gap-2 px-3"
+        className={cn('shrink-0', compact ? 'h-8 gap-1.5 px-2 text-xs' : 'h-12 gap-2 px-3')}
         onClick={() => setOpen(true)}
         aria-label="选择参与搜索的视频源"
+        title="选择参与搜索的视频源"
       >
-        <SlidersHorizontal className="h-4 w-4" />
-        <span className="hidden sm:inline">视频源</span>
+        <SlidersHorizontal className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+        {!compact && <span className="hidden sm:inline">视频源</span>}
         {sources.length > 0 && (
-          <Badge variant="secondary" className="h-5 px-1.5 tabular-nums">
+          <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
             {activeCount}/{sources.length}
           </Badge>
         )}

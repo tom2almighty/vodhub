@@ -82,6 +82,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/douban/category", s.requireAuth(http.HandlerFunc(s.handleDoubanCategory)))
 	s.mux.Handle("GET /api/short-drama/channels", s.requireAuth(http.HandlerFunc(s.handleShortDramaChannels)))
 	s.mux.Handle("GET /api/short-drama/list", s.requireAuth(http.HandlerFunc(s.handleShortDramaList)))
+	s.mux.Handle("GET /api/cms/catalog/sources", s.requireAuth(http.HandlerFunc(s.handleCMSCatalogSources)))
+	s.mux.Handle("GET /api/cms/catalog/items", s.requireAuth(http.HandlerFunc(s.handleCMSCatalogItems)))
 	s.mux.Handle("GET /api/cms/short-drama/sources", s.requireAuth(http.HandlerFunc(s.handleCMSShortDramaSources)))
 	s.mux.Handle("GET /api/cms/short-drama/items", s.requireAuth(http.HandlerFunc(s.handleCMSShortDramaItems)))
 	s.mux.Handle("GET /api/image", s.requireAuth(http.HandlerFunc(s.handleImageProxy)))

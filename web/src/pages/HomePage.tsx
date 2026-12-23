@@ -1,20 +1,25 @@
 import { ChevronRight, Megaphone, X } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterRow } from '@/components/media/PosterRow';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useCMSCatalogItems, useCMSCatalogSources } from '@/hooks/useCatalog';
 import { useRecommendations } from '@/hooks/useDouban';
-import {
-  useCMSShortDramaItems,
-  useCMSShortDramaSources,
-  useShortDramaHome,
-} from '@/hooks/useShortDrama';
+import { useHistory } from '@/hooks/useHistory';
+import { useShortDramaHome } from '@/hooks/useShortDrama';
 import { useSite } from '@/hooks/useSite';
-import type { DoubanKind, RecommendationItem } from '@/lib/types';
+import type { DoubanKind, PlayRecord, RecommendationItem } from '@/lib/types';
+import { parseStorageKey } from '@/lib/utils';
 
 const DISMISS_KEY = 'vodhub_announcement_dismissed';
+
+interface HistoryItem extends PlayRecord {
+  storageKey: string;
+  source: string;
+  id: string;
+}
 
 function readDismissed(): string {
   try {
@@ -62,6 +67,57 @@ function Announcement() {
   );
 }
 
+function ContinueWatchingSection() {
+  const { data: records } = useHistory();
+
+  const items = useMemo<HistoryItem[]>(() => {
+    return Object.entries(records)
+      .map(([storageKey, rec]) => {
+        const parsed = parseStorageKey(storageKey);
+        if (!parsed) return null;
+        return { ...rec, storageKey, source: parsed.source, id: parsed.id };
+      })
+      .filter((x): x is HistoryItem => x !== null)
+      .sort((a, b) => b.save_time - a.save_time)
+      .slice(0, 12);
+  }, [records]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <section>
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-lg font-semibold tracking-tight md:text-xl">继续观看</h2>
+        <Link
+          to="/history"
+          className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          全部历史 <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+        </Link>
+      </div>
+      <PosterRow label="继续观看">
+        {items.map((item) => (
+          <PosterCard
+            key={item.storageKey}
+            variant="history"
+            title={item.title}
+            poster={item.cover}
+            year={item.year}
+            source={item.source}
+            id={item.id}
+            sourceName={item.source_name}
+            episodes={item.total_episodes}
+            currentEpisode={item.index + 1}
+            progress={item.play_time}
+            totalTime={item.total_time}
+            query={item.search_title}
+          />
+        ))}
+      </PosterRow>
+    </section>
+  );
+}
+
 function RecommendationSection({
   label,
   items,
@@ -78,7 +134,7 @@ function RecommendationSection({
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold tracking-tight md:text-xl">{label}</h2>
         <Link
-          to={`/douban?kind=${doubanType}`}
+          to={`/browse/${doubanType}`}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           更多 <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -122,7 +178,7 @@ function ShortDramaHomeSection() {
   const needFallback =
     !hongguoQuery.isLoading && (hongguoQuery.isError || hongguoItems.length === 0);
 
-  const cmsSourcesQuery = useCMSShortDramaSources(needFallback);
+  const cmsSourcesQuery = useCMSCatalogSources('short', needFallback);
   const firstSource = cmsSourcesQuery.data?.[0];
   const fallbackCategory = firstSource
     ? firstSource.isDedicated
@@ -130,7 +186,7 @@ function ShortDramaHomeSection() {
       : firstSource.categories[0]?.id || ''
     : '';
 
-  const cmsItemsQuery = useCMSShortDramaItems({
+  const cmsItemsQuery = useCMSCatalogItems({
     source: firstSource?.id || '',
     category: fallbackCategory,
     enabled: needFallback && Boolean(firstSource?.id),
@@ -143,12 +199,12 @@ function ShortDramaHomeSection() {
     (needFallback &&
       (cmsSourcesQuery.isLoading || (Boolean(firstSource) && cmsItemsQuery.isLoading)));
 
-  const moreHref = usingCMS ? '/douban?kind=short&mode=cms' : '/douban?kind=short';
+  const moreHref = usingCMS ? '/browse/short?mode=cms' : '/browse/short';
 
   return (
     <section>
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold tracking-tight md:text-xl">热门短剧</h2>
+        <h2 className="text-lg font-semibold tracking-tight md:text-xl">短剧</h2>
         <Link
           to={moreHref}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -164,7 +220,7 @@ function ShortDramaHomeSection() {
           ))}
         </div>
       ) : hongguoItems.length > 0 ? (
-        <PosterRow label="热门短剧">
+        <PosterRow label="短剧">
           {hongguoItems.map((item) => (
             <PosterCard
               key={item.id}
@@ -179,7 +235,7 @@ function ShortDramaHomeSection() {
           ))}
         </PosterRow>
       ) : usingCMS ? (
-        <PosterRow label="热门短剧">
+        <PosterRow label="短剧">
           {cmsItems.slice(0, 18).map((item) => (
             <PosterCard
               key={`${item.source}:${item.id}`}
@@ -216,25 +272,26 @@ export default function HomePage() {
   return (
     <div className="app-page space-y-10">
       <Announcement />
+      <ContinueWatchingSection />
       <RecommendationSection
-        label="热门电影"
+        label="电影"
         items={movies}
         doubanType="movie"
         loading={recLoading && movies.length === 0}
       />
       <RecommendationSection
-        label="热门剧集"
+        label="剧集"
         items={tvShows}
         doubanType="tv"
         loading={recLoading && tvShows.length === 0}
       />
+      <ShortDramaHomeSection />
       <RecommendationSection
-        label="热门综艺"
+        label="综艺"
         items={varietyShows}
         doubanType="show"
         loading={recLoading && varietyShows.length === 0}
       />
-      <ShortDramaHomeSection />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type {
   AdminSourcesPayload,
   CMSCatalogPage,
   CMSCatalogSource,
+  DiscoverKind,
   DoubanCategories,
   DoubanCategoryResult,
   DoubanKind,
@@ -391,4 +392,29 @@ export async function fetchCMSShortDramaItems(
   });
   if (params.category) search.set('category', params.category);
   return apiJson<CMSCatalogPage>(`/api/cms/short-drama/items?${search.toString()}`, { signal });
+}
+
+// ===== unified CMS catalog (movie / tv / show / short) =====
+
+export async function fetchCMSCatalogSources(
+  kind: DiscoverKind,
+  options?: { refresh?: boolean; signal?: AbortSignal },
+): Promise<CMSCatalogSource[]> {
+  const search = new URLSearchParams({ kind });
+  if (options?.refresh) search.set('refresh', '1');
+  const url = `/api/cms/catalog/sources?${search.toString()}${sourceOverrideQuery()}`;
+  const data = await apiJson<{ sources?: CMSCatalogSource[] }>(url, { signal: options?.signal });
+  return data.sources || [];
+}
+
+export async function fetchCMSCatalogItems(
+  params: { source: string; category?: string; page?: number },
+  signal?: AbortSignal,
+): Promise<CMSCatalogPage> {
+  const search = new URLSearchParams({
+    source: params.source,
+    page: String(params.page ?? 1),
+  });
+  if (params.category) search.set('category', params.category);
+  return apiJson<CMSCatalogPage>(`/api/cms/catalog/items?${search.toString()}`, { signal });
 }

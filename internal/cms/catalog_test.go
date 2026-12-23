@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -65,6 +66,68 @@ func TestFilterShortDramaCategories(t *testing.T) {
 	}
 }
 
+func TestFilterCatalogCategoriesAllKinds(t *testing.T) {
+	all := []CatalogCategory{
+		{ID: "1", Name: "电影片"},
+		{ID: "11", PID: "1", Name: "欧美"},
+		{ID: "12", PID: "1", Name: "动画电影"},
+		{ID: "13", PID: "1", Name: "伦理片"},
+		{ID: "2", Name: "连续剧"},
+		{ID: "21", PID: "2", Name: "国产剧"},
+		{ID: "22", PID: "2", Name: "爽文短剧"},
+		{ID: "3", Name: "综艺"},
+		{ID: "31", PID: "3", Name: "大陆综艺"},
+		{ID: "4", Name: "动漫"},
+		{ID: "41", PID: "4", Name: "日漫"},
+		{ID: "5", Name: "纪录片"},
+		{ID: "6", Name: "体育赛事"},
+		{ID: "7", Name: "福利视频"},
+	}
+
+	// Movie: top-level 电影片 first, includes 欧美 (via PID) and 动画电影, excludes 伦理片.
+	_, movieCats := FilterCatalogCategories("movie", "综合站", all)
+	if len(movieCats) != 3 || movieCats[0].ID != "1" || movieCats[1].ID != "11" || movieCats[2].ID != "12" {
+		t.Fatalf("unexpected movie categories: %+v", movieCats)
+	}
+
+	// TV: top-level 连续剧, 动漫, 纪录片 first; includes 国产剧, 日漫; excludes 爽文短剧 and 动画电影.
+	_, tvCats := FilterCatalogCategories("tv", "综合站", all)
+	wantTV := []string{"2", "4", "5", "21", "41"}
+	if len(tvCats) != len(wantTV) {
+		t.Fatalf("unexpected tv categories count: %+v", tvCats)
+	}
+	for i, id := range wantTV {
+		if tvCats[i].ID != id {
+			t.Fatalf("tvCats[%d]: want %s, got %s (%+v)", i, id, tvCats[i].ID, tvCats)
+		}
+	}
+
+	// Show: 综艺 and 大陆综艺.
+	_, showCats := FilterCatalogCategories("show", "综合站", all)
+	if len(showCats) != 2 || showCats[0].ID != "3" || showCats[1].ID != "31" {
+		t.Fatalf("unexpected show categories: %+v", showCats)
+	}
+
+	// Short: only 爽文短剧 (not leaked into tv).
+	_, shortCats := FilterCatalogCategories("short", "综合站", all)
+	if len(shortCats) != 1 || shortCats[0].ID != "22" {
+		t.Fatalf("unexpected short categories: %+v", shortCats)
+	}
+
+	// Dedicated short-drama source must not leak into movie/tv/show.
+	dedAll := []CatalogCategory{
+		{ID: "1", Name: "现代都市"},
+		{ID: "2", Name: "古装仙侠"},
+		{ID: "3", Name: "反转爽剧"},
+	}
+	if _, mc := FilterCatalogCategories("movie", "旺旺短剧", dedAll); len(mc) != 0 {
+		t.Fatalf("dedicated short source leaked into movie: %+v", mc)
+	}
+	if isDed, sc := FilterCatalogCategories("short", "旺旺短剧", dedAll); !isDed || len(sc) != 3 {
+		t.Fatalf("expected dedicated short source intact, got %v %+v", isDed, sc)
+	}
+}
+
 func TestDiscoverAndFetchCatalogPage(t *testing.T) {
 	var listHits atomic.Int32
 	var pageHits atomic.Int32
@@ -90,7 +153,9 @@ func TestDiscoverAndFetchCatalogPage(t *testing.T) {
 	}))
 	defer dedicatedSrv.Close()
 
+	cachePath := filepath.Join(t.TempDir(), "catalog-cache.json")
 	client := NewClient(4, 5*time.Second, "")
+	client.LoadCatalogCache(cachePath)
 	sources := []store.VideoSource{
 		{ID: "general", Name: "综合源", API: generalSrv.URL + "/api.php/provide/vod", Enabled: true},
 		{ID: "dedicated", Name: "旺旺短剧", API: dedicatedSrv.URL + "/api.php/provide/vod", Enabled: true},
@@ -107,10 +172,24 @@ func TestDiscoverAndFetchCatalogPage(t *testing.T) {
 		t.Fatalf("unexpected general source: %+v", discovered[1])
 	}
 
-	// Second discovery hits 12h cache for generalSrv.
+	// Second discovery hits memory cache for generalSrv.
 	_ = client.DiscoverShortDramaSources(context.Background(), sources)
 	if listHits.Load() != 1 {
 		t.Fatalf("expected category list cached (1 hit), got %d", listHits.Load())
+	}
+
+	// Fresh client loading the persisted snapshot must hit 0 network requests.
+	reloaded := NewClient(4, 5*time.Second, "")
+	reloaded.LoadCatalogCache(cachePath)
+	fromDisk := reloaded.DiscoverCatalogSources(context.Background(), sources, "movie", false)
+	if len(fromDisk) != 1 || fromDisk[0].ID != "general" || listHits.Load() != 1 {
+		t.Fatalf("expected disk cache preload with 0 extra hits, got %+v hits=%d", fromDisk, listHits.Load())
+	}
+
+	// forceRefresh must bypass cache and hit upstream again.
+	_ = reloaded.DiscoverCatalogSources(context.Background(), sources[:1], "movie", true)
+	if listHits.Load() != 2 {
+		t.Fatalf("expected forceRefresh to bypass cache (2 hits), got %d", listHits.Load())
 	}
 
 	page, err := client.FetchCatalogPage(context.Background(), sources[0], "36", 2)

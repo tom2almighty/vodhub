@@ -6,14 +6,16 @@ import {
   ChevronUp,
   Maximize2,
   Minimize2,
+  Search,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PlaybackPanel } from '@/components/PlaybackPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { useSearchDialog } from '@/hooks/useSearchDialog';
 import { fetchSourceDetail } from '@/lib/api';
 import { getAllPlayRecords, savePlayRecord } from '@/lib/storage';
 import type { PlaySessionResponse, SearchResult } from '@/lib/types';
@@ -53,6 +55,8 @@ function PlayerLoading() {
 }
 
 export default function PlayPage() {
+  const location = useLocation();
+  const { openSearch } = useSearchDialog();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<SearchResult | null>(null);
@@ -69,7 +73,6 @@ export default function PlayPage() {
   const [isPortrait, setIsPortrait] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
 
-  const initialized = useRef(false);
   const snapshotRef = useRef<SnapshotState>({ source: '', id: '', index: 0, time: 0, total: 0 });
   const lastSaveRef = useRef(0);
   const metaRef = useRef({ title: '', year: '', detail: null as SearchResult | null });
@@ -137,13 +140,20 @@ export default function PlayPage() {
     }
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: location.key intentionally triggers reload when navigating to /play again
   useEffect(() => {
-    if (initialized.current) return;
-    initialized.current = true;
+    persistProgress(true);
+    switchAbortRef.current?.abort();
+    switchSeqRef.current += 1;
+    lastSaveRef.current = 0;
+    setSwitching(false);
+    setError(null);
+    setIsPortrait(false);
+    setDescExpanded(false);
 
     const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) {
-      setError('播放会话已失效，请返回搜索页重试');
+      setError('播放会话已失效，请搜索或选择影片重试');
       setLoading(false);
       return;
     }
@@ -168,7 +178,7 @@ export default function PlayPage() {
       setError('会话数据损坏');
       setLoading(false);
     }
-  }, []);
+  }, [location.key, persistProgress]);
 
   useEffect(() => {
     snapshotRef.current = {
@@ -297,10 +307,16 @@ export default function PlayPage() {
     return (
       <div className="flex min-h-[calc(100svh-3.5rem)] flex-col items-center justify-center gap-4 px-4 text-center">
         <p className="text-base">{error}</p>
-        <Button variant="secondary" nativeButton={false} render={<Link to="/search" />}>
-          <ArrowLeft className="h-4 w-4" />
-          返回搜索
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button type="button" onClick={() => openSearch()}>
+            <Search className="h-4 w-4" />
+            打开搜索
+          </Button>
+          <Button variant="secondary" nativeButton={false} render={<Link to="/" />}>
+            <ArrowLeft className="h-4 w-4" />
+            返回首页
+          </Button>
+        </div>
       </div>
     );
   }
@@ -462,7 +478,7 @@ export default function PlayPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-5 md:pb-8 lg:px-6">
+    <div className="app-container pt-[calc(4.25rem+env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
       {theaterMode ? (
         <div className="space-y-4">
           {playerBox}

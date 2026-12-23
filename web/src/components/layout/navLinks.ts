@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Clock, Compass, Home as HomeIcon, Search } from 'lucide-react';
+import { Clapperboard, Film, Home as HomeIcon, Sparkles, Tv } from 'lucide-react';
 
 export interface NavLink {
   label: string;
@@ -10,7 +10,8 @@ export interface NavLink {
 
 export const NAV_LINKS: NavLink[] = [
   { label: '首页', href: '/', icon: HomeIcon, match: (p) => p === '/' },
-  { label: '搜索', href: '/search', icon: Search, match: (p) => p === '/search' },
-  { label: '分类', href: '/douban', icon: Compass, match: (p) => p === '/douban' },
-  { label: '历史', href: '/history', icon: Clock, match: (p) => p === '/history' },
+  { label: '电影', href: '/browse/movie', icon: Film, match: (p) => p === '/browse/movie' },
+  { label: '剧集', href: '/browse/tv', icon: Tv, match: (p) => p === '/browse/tv' },
+  { label: '综艺', href: '/browse/show', icon: Sparkles, match: (p) => p === '/browse/show' },
+  { label: '短剧', href: '/browse/short', icon: Clapperboard, match: (p) => p === '/browse/short' },
 ];

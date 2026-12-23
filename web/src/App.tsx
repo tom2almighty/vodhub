@@ -1,23 +1,34 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { lazy, Suspense } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import {
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 import { BackToTop } from '@/components/layout/BackToTop';
 import { BottomTabBar } from '@/components/layout/BottomTabBar';
 import { Navbar } from '@/components/layout/Navbar';
 import { ThemeProvider } from '@/components/layout/ThemeProvider';
+import { SearchDialog } from '@/components/SearchDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { SearchDialogProvider, useSearchDialog } from '@/hooks/useSearchDialog';
 import { queryClient } from '@/lib/query';
 
 const HomePage = lazy(() => import('@/pages/HomePage'));
+const ChannelPage = lazy(() => import('@/pages/ChannelPage'));
 const HistoryPage = lazy(() => import('@/pages/HistoryPage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
-const SearchPage = lazy(() => import('@/pages/SearchPage'));
-const DoubanPage = lazy(() => import('@/pages/DoubanPage'));
 const PlayPage = lazy(() => import('@/pages/PlayPage'));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage'));
+
+const VALID_CHANNEL_KINDS = new Set(['movie', 'tv', 'show', 'short']);
 
 function Loading() {
   return (
@@ -43,6 +54,34 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function LegacyDoubanRedirect() {
+  const [searchParams] = useSearchParams();
+  const rawKind = searchParams.get('kind') || searchParams.get('type') || '';
+  const kind = VALID_CHANNEL_KINDS.has(rawKind) ? rawKind : 'movie';
+  const next = new URLSearchParams(searchParams);
+  next.delete('kind');
+  if (VALID_CHANNEL_KINDS.has(next.get('type') || '')) next.delete('type');
+  const qs = next.toString();
+  return <Navigate to={`/browse/${kind}${qs ? `?${qs}` : ''}`} replace />;
+}
+
+function LegacySearchRedirect() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { openSearch } = useSearchDialog();
+  const q = searchParams.get('q') || '';
+  const triggered = useRef(false);
+
+  useEffect(() => {
+    if (triggered.current) return;
+    triggered.current = true;
+    openSearch(q);
+    navigate('/', { replace: true });
+  }, [navigate, openSearch, q]);
+
+  return null;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
   return (
@@ -50,8 +89,9 @@ function AnimatedRoutes() {
       <Routes location={location}>
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/douban" element={<DoubanPage />} />
+          <Route path="/browse/:kind" element={<ChannelPage />} />
+          <Route path="/douban" element={<LegacyDoubanRedirect />} />
+          <Route path="/search" element={<LegacySearchRedirect />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/play" element={<PlayPage />} />
           <Route
@@ -71,7 +111,7 @@ function AnimatedRoutes() {
 
 function ProtectedShell() {
   return (
-    <>
+    <SearchDialogProvider>
       <Navbar />
       <main>
         <Suspense fallback={<Loading />}>
@@ -80,7 +120,8 @@ function ProtectedShell() {
       </main>
       <BackToTop />
       <BottomTabBar />
-    </>
+      <SearchDialog />
+    </SearchDialogProvider>
   );
 }
 
