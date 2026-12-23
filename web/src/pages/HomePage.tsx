@@ -90,7 +90,7 @@ function RecommendationSection({
         </Empty>
       ) : (
         <PosterRow>
-          {items.slice(0, 8).map((item) => (
+          {items.slice(0, 6).map((item) => (
             <PosterCard
               key={item.id}
               variant="douban"
@@ -153,7 +153,7 @@ function ShortDramaHomeSection() {
         <PosterRowSkeleton />
       ) : hongguoItems.length > 0 ? (
         <PosterRow>
-          {hongguoItems.slice(0, 8).map((item) => (
+          {hongguoItems.slice(0, 6).map((item) => (
             <PosterCard
               key={item.id}
               variant="short"
@@ -168,7 +168,7 @@ function ShortDramaHomeSection() {
         </PosterRow>
       ) : usingCMS ? (
         <PosterRow>
-          {cmsItems.slice(0, 8).map((item) => (
+          {cmsItems.slice(0, 6).map((item) => (
             <PosterCard
               key={`${item.source}:${item.id}`}
               variant="search"

@@ -49,6 +49,7 @@ type VideoSource struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
 	API       string     `json:"api"`
+	Detail    string     `json:"detail,omitempty"`
 	Enabled   bool       `json:"enabled"`
 	Weight    int        `json:"weight,omitempty"`
 	Proxy     bool       `json:"proxy,omitempty"`
@@ -154,6 +155,8 @@ func migrateLegacyState(raw []byte) (persistedState, bool) {
 			Name      string     `json:"name"`
 			API       string     `json:"api"`
 			URL       string     `json:"url"`
+			Detail    string     `json:"detail"`
+			DetailURL string     `json:"detailUrl"`
 			Enabled   *bool      `json:"enabled"`
 			IsEnabled *bool      `json:"isEnabled"`
 			Weight    int        `json:"weight"`
@@ -200,6 +203,7 @@ func migrateLegacyState(raw []byte) (persistedState, bool) {
 			ID:        it.ID,
 			Name:      it.Name,
 			API:       firstNonEmpty(it.API, it.URL),
+			Detail:    firstNonEmpty(it.Detail, it.DetailURL),
 			Enabled:   enabled,
 			Weight:    it.Weight,
 			Proxy:     useProxy,
@@ -518,6 +522,9 @@ func NormalizeList(list []VideoSource) []VideoSource {
 			Proxy:   raw.Proxy,
 			Probe:   raw.Probe,
 		}
+		if detail := strings.TrimSpace(raw.Detail); detail != "" && IsHTTPURL(detail) && detail != api {
+			item.Detail = detail
+		}
 		if raw.TimeoutMs > 0 {
 			item.TimeoutMs = clampInt(raw.TimeoutMs, MinTimeoutMs, MaxTimeoutMs)
 		}
@@ -590,9 +597,19 @@ func MergeSources(existing, incoming []VideoSource, mode string) (merged []Video
 			added++
 			continue
 		}
-		if mode == "merge" && out[idx].API != item.API {
-			out[idx].API = item.API
-			updated++
+		if mode == "merge" {
+			changed := false
+			if out[idx].API != item.API {
+				out[idx].API = item.API
+				changed = true
+			}
+			if item.Detail != "" && out[idx].Detail != item.Detail {
+				out[idx].Detail = item.Detail
+				changed = true
+			}
+			if changed {
+				updated++
+			}
 		}
 	}
 	return out, added, updated

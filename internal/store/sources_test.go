@@ -42,6 +42,7 @@ func TestParseSourcesPayloadVodhubBundle(t *testing.T) {
 				"id": "alpha",
 				"name": "Alpha 源",
 				"api": "https://alpha.example/api.php/provide/vod",
+				"detail": "https://alpha.example/detail/api.php/provide/vod",
 				"enabled": true,
 				"weight": 5000,
 				"proxy": true,
@@ -52,6 +53,7 @@ func TestParseSourcesPayloadVodhubBundle(t *testing.T) {
 				"id": "beta",
 				"name": "Beta 源",
 				"api": "https://beta.example/api.php/provide/vod",
+				"detail": "https://beta.example/api.php/provide/vod",
 				"enabled": false,
 				"weight": -2000,
 				"timeoutMs": 999999,
@@ -69,7 +71,7 @@ func TestParseSourcesPayloadVodhubBundle(t *testing.T) {
 	}
 
 	a := got[0]
-	if a.ID != "alpha" || a.Name != "Alpha 源" || a.API != "https://alpha.example/api.php/provide/vod" {
+	if a.ID != "alpha" || a.Name != "Alpha 源" || a.API != "https://alpha.example/api.php/provide/vod" || a.Detail != "https://alpha.example/detail/api.php/provide/vod" {
 		t.Fatalf("unexpected source[0]: %+v", a)
 	}
 	if !a.Enabled || !a.Proxy || a.Weight != MaxWeight || a.TimeoutMs != MinTimeoutMs || a.Retries == nil || *a.Retries != MaxRetries {
@@ -77,6 +79,9 @@ func TestParseSourcesPayloadVodhubBundle(t *testing.T) {
 	}
 
 	b := got[1]
+	if b.Detail != "" {
+		t.Fatalf("expected detail matching api to be deduplicated to empty string, got %q", b.Detail)
+	}
 	if b.Enabled || b.Weight != MinWeight || b.TimeoutMs != MaxTimeoutMs || b.Retries == nil || *b.Retries != 0 {
 		t.Fatalf("clamping/flags mismatch for beta: %+v", b)
 	}
@@ -94,6 +99,7 @@ func TestParseSourcesPayloadAPISiteOrdered(t *testing.T) {
 			"a_first": {
 				"name": "A源",
 				"url": "https://a.example/api.php/provide/vod",
+				"detailUrl": "https://a.example/detail",
 				"disabled": true
 			},
 			"m_mid": {
@@ -116,13 +122,13 @@ func TestParseSourcesPayloadAPISiteOrdered(t *testing.T) {
 			t.Fatalf("order[%d]: want %s, got %s", i, id, got[i].ID)
 		}
 	}
-	if !got[0].Enabled || got[0].API != "https://z.example/api.php/provide/vod" {
+	if !got[0].Enabled || got[0].API != "https://z.example/api.php/provide/vod" || got[0].Detail != "https://z.example/homepage-not-api" {
 		t.Fatalf("unexpected z_last: %+v", got[0])
 	}
-	if got[1].Enabled || got[1].API != "https://a.example/api.php/provide/vod" {
-		t.Fatalf("expected a_first disabled with url fallback: %+v", got[1])
+	if got[1].Enabled || got[1].API != "https://a.example/api.php/provide/vod" || got[1].Detail != "https://a.example/detail" {
+		t.Fatalf("expected a_first disabled with url fallback and detailUrl preserved: %+v", got[1])
 	}
-	if got[2].Enabled || got[2].Name != "m_mid" {
+	if got[2].Enabled || got[2].Name != "m_mid" || got[2].Detail != "" {
 		t.Fatalf("expected m_mid disabled with id name fallback: %+v", got[2])
 	}
 }
@@ -254,7 +260,7 @@ func TestOpenMigratesLegacySourcesJSON(t *testing.T) {
 	if len(sources) != 3 {
 		t.Fatalf("expected 3 migrated sources, got %d", len(sources))
 	}
-	if sources[0].API != "https://disabled.example/api.php/provide/vod" || sources[0].Enabled || !sources[0].Proxy || sources[0].TimeoutMs != 7000 || sources[0].Retries == nil || *sources[0].Retries != 2 || sources[0].Weight != 5 {
+	if sources[0].API != "https://disabled.example/api.php/provide/vod" || sources[0].Detail != "https://disabled.example/home" || sources[0].Enabled || !sources[0].Proxy || sources[0].TimeoutMs != 7000 || sources[0].Retries == nil || *sources[0].Retries != 2 || sources[0].Weight != 5 {
 		t.Fatalf("unexpected migrated disabled_src: %+v", sources[0])
 	}
 	if !sources[1].Enabled {
@@ -374,6 +380,7 @@ func TestMergeSourcesPreservesLocalFields(t *testing.T) {
 			ID:      "a",
 			Name:    "外部名称",
 			API:     "https://new.example/api.php/provide/vod",
+			Detail:  "https://new.example/detail/api.php/provide/vod",
 			Enabled: true,
 			Weight:  0,
 			Proxy:   false,
@@ -391,11 +398,20 @@ func TestMergeSourcesPreservesLocalFields(t *testing.T) {
 		t.Fatalf("unexpected merge stats: added=%d updated=%d len=%d", added, updated, len(merged))
 	}
 	a := merged[0]
-	if a.API != "https://new.example/api.php/provide/vod" {
-		t.Fatalf("expected API updated, got %s", a.API)
+	if a.API != "https://new.example/api.php/provide/vod" || a.Detail != "https://new.example/detail/api.php/provide/vod" {
+		t.Fatalf("expected API and Detail updated, got api=%s detail=%s", a.API, a.Detail)
 	}
 	if a.Name != "本地自定义名称" || a.Enabled || a.Weight != 20 || !a.Proxy || a.TimeoutMs != 12000 || a.Retries == nil || *a.Retries != 3 || a.Probe != probe {
 		t.Fatalf("local fields were not preserved: %+v", a)
+	}
+
+	// Merging an entry without Detail preserves the existing Detail value.
+	merged2, added2, updated2 := MergeSources(merged, []VideoSource{{
+		ID:  "a",
+		API: "https://new.example/api.php/provide/vod",
+	}}, "merge")
+	if added2 != 0 || updated2 != 0 || merged2[0].Detail != "https://new.example/detail/api.php/provide/vod" {
+		t.Fatalf("expected existing Detail preserved when incoming omits it: added=%d updated=%d detail=%q", added2, updated2, merged2[0].Detail)
 	}
 
 	appended, addedApp, updatedApp := MergeSources(existing, incoming, "append")

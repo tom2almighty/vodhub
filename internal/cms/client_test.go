@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"vodhub/internal/store"
@@ -95,4 +96,71 @@ func TestGetDetailUsesAPI(t *testing.T) {
 	if gotPath != "/api.php/provide/vod" || gotAc != "videolist" || gotIDs != "42" {
 		t.Fatalf("unexpected request: path=%q ac=%q ids=%q", gotPath, gotAc, gotIDs)
 	}
+}
+
+func TestGetDetailUsesDetailWithAPIFallback(t *testing.T) {
+	t.Run("prefers custom detail endpoint", func(t *testing.T) {
+		apiHits := 0
+		detailHits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/detail/api.php/provide/vod" {
+				detailHits++
+				_, _ = w.Write([]byte(`{"list":[{"vod_id":"9","vod_name":"自定义详情","vod_play_from":"m3u8","vod_play_url":"第1集$https://cdn.example/9.m3u8"}]}`))
+				return
+			}
+			apiHits++
+			_, _ = w.Write([]byte(`{"list":[]}`))
+		}))
+		defer srv.Close()
+
+		client := NewClient(2, 5*defaultSourceTimeout, "")
+		src := store.VideoSource{
+			ID:      "custom",
+			Name:    "自定义源",
+			API:     srv.URL + "/api.php/provide/vod",
+			Detail:  srv.URL + "/detail/api.php/provide/vod",
+			Enabled: true,
+		}
+		detail, err := client.GetDetail(context.Background(), src, "9")
+		if err != nil {
+			t.Fatalf("GetDetail failed: %v", err)
+		}
+		if detail == nil || detail.Title != "自定义详情" || detailHits != 1 || apiHits != 0 {
+			t.Fatalf("expected custom detail hit without api fallback: detail=%+v detailHits=%d apiHits=%d", detail, detailHits, apiHits)
+		}
+	})
+
+	t.Run("falls back to API when detail returns HTML homepage", func(t *testing.T) {
+		apiHits := 0
+		detailHits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/homepage/") {
+				detailHits++
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<html><body>homepage</body></html>`))
+				return
+			}
+			apiHits++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"list":[{"vod_id":"7","vod_name":"回退成功","vod_play_from":"m3u8","vod_play_url":"第1集$https://cdn.example/7.m3u8"}]}`))
+		}))
+		defer srv.Close()
+
+		client := NewClient(2, 5*defaultSourceTimeout, "")
+		src := store.VideoSource{
+			ID:      "fallback",
+			Name:    "回退源",
+			API:     srv.URL + "/api.php/provide/vod",
+			Detail:  srv.URL + "/homepage",
+			Enabled: true,
+		}
+		detail, err := client.GetDetail(context.Background(), src, "7")
+		if err != nil {
+			t.Fatalf("GetDetail fallback failed: %v", err)
+		}
+		if detail == nil || detail.Title != "回退成功" || detailHits == 0 || apiHits != 1 {
+			t.Fatalf("expected API fallback: detail=%+v detailHits=%d apiHits=%d", detail, detailHits, apiHits)
+		}
+	})
 }

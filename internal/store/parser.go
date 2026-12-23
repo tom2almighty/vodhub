@@ -119,6 +119,8 @@ func parseSourceArray(raw []byte) ([]VideoSource, error) {
 		Name      string     `json:"name"`
 		API       string     `json:"api"`
 		URL       string     `json:"url"`
+		Detail    string     `json:"detail"`
+		DetailURL string     `json:"detailUrl"`
 		Enabled   *bool      `json:"enabled"`
 		IsEnabled *bool      `json:"isEnabled"`
 		Weight    int        `json:"weight"`
@@ -137,6 +139,7 @@ func parseSourceArray(raw []byte) ([]VideoSource, error) {
 	out := make([]VideoSource, 0, len(items))
 	for _, it := range items {
 		api := strings.TrimSpace(firstNonEmpty(it.API, it.URL))
+		detail := strings.TrimSpace(firstNonEmpty(it.Detail, it.DetailURL))
 		id := strings.TrimSpace(it.ID)
 		if id == "" && IsHTTPURL(api) {
 			id = deriveIDFromURL(api)
@@ -170,6 +173,7 @@ func parseSourceArray(raw []byte) ([]VideoSource, error) {
 			ID:        id,
 			Name:      it.Name,
 			API:       api,
+			Detail:    detail,
 			Enabled:   enabled,
 			Weight:    it.Weight,
 			Proxy:     useProxy,
@@ -182,7 +186,7 @@ func parseSourceArray(raw []byte) ([]VideoSource, error) {
 }
 
 // parseAPISiteOrdered iterates object tokens sequentially so source order matches the input JSON.
-// Homepage `detail` fields are intentionally ignored because MacCMS serves detail on `api`.
+// Optional `detail` / `detailUrl` fields are preserved and fall back to `api` at request time.
 func parseAPISiteOrdered(raw []byte) ([]VideoSource, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	tok, err := dec.Token()
@@ -205,11 +209,13 @@ func parseAPISiteOrdered(raw []byte) ([]VideoSource, error) {
 		}
 
 		var entry struct {
-			Name     string `json:"name"`
-			API      string `json:"api"`
-			URL      string `json:"url"`
-			Enabled  *bool  `json:"enabled"`
-			Disabled *bool  `json:"disabled"`
+			Name      string `json:"name"`
+			API       string `json:"api"`
+			URL       string `json:"url"`
+			Detail    string `json:"detail"`
+			DetailURL string `json:"detailUrl"`
+			Enabled   *bool  `json:"enabled"`
+			Disabled  *bool  `json:"disabled"`
 		}
 		if err := dec.Decode(&entry); err != nil {
 			return nil, fmt.Errorf("JSON 格式无效: %w", err)
@@ -226,6 +232,7 @@ func parseAPISiteOrdered(raw []byte) ([]VideoSource, error) {
 			ID:      id,
 			Name:    firstNonEmpty(strings.TrimSpace(entry.Name), id),
 			API:     firstNonEmpty(strings.TrimSpace(entry.API), strings.TrimSpace(entry.URL)),
+			Detail:  strings.TrimSpace(firstNonEmpty(entry.Detail, entry.DetailURL)),
 			Enabled: enabled,
 		})
 	}

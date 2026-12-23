@@ -414,11 +414,19 @@ func (c *Client) SearchSourceRaw(ctx context.Context, query string, src store.Vi
 }
 
 // GetDetail fetches a single video's episodes and metadata from its source.
+// When a custom Detail URL is configured it is queried first, falling back to API on failure or empty result.
 func (c *Client) GetDetail(ctx context.Context, src store.VideoSource, id string) (*SearchResult, error) {
 	if id == "" || !validIDPattern.MatchString(id) {
 		return nil, errors.New("无效的视频 ID")
 	}
-	raw, err := c.fetchCMSList(ctx, src, BuildDetailURL(src.API, id), nil)
+	baseURL := src.Detail
+	if baseURL == "" {
+		baseURL = src.API
+	}
+	raw, err := c.fetchCMSList(ctx, src, BuildDetailURL(baseURL, id), nil)
+	if (err != nil || len(raw) == 0) && src.Detail != "" && src.Detail != src.API {
+		raw, err = c.fetchCMSList(ctx, src, BuildDetailURL(src.API, id), nil)
+	}
 	if err != nil {
 		return nil, err
 	}

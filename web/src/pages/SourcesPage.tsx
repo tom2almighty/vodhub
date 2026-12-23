@@ -83,6 +83,7 @@ interface SourceFormState {
   id: string;
   name: string;
   api: string;
+  detail: string;
   timeoutMs: string;
   retries: string;
   weight: string;
@@ -94,6 +95,7 @@ const EMPTY_FORM: SourceFormState = {
   id: '',
   name: '',
   api: '',
+  detail: '',
   timeoutMs: '',
   retries: '',
   weight: '',
@@ -108,9 +110,11 @@ export default function SourcesPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Filter & probe state
+  // Filter, selection & probe state
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [probingIds, setProbingIds] = useState<Set<string>>(new Set());
   const [batchProbe, setBatchProbe] = useState<{ done: number; total: number } | null>(null);
 
@@ -141,6 +145,16 @@ export default function SourcesPage() {
     setDirty(false);
   }, [data]);
 
+  const activeSelectedIds = useMemo(() => {
+    if (selectedIds.size === 0) return selectedIds;
+    const valid = new Set(sources.map((s) => s.id));
+    const pruned = new Set<string>();
+    for (const id of selectedIds) {
+      if (valid.has(id)) pruned.add(id);
+    }
+    return pruned;
+  }, [selectedIds, sources]);
+
   const invalidateSources = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.sources }),
@@ -162,7 +176,8 @@ export default function SourcesPage() {
     return sources
       .map((src, index) => ({ src, index }))
       .filter(({ src }) => {
-        if (q && !`${src.name} ${src.id} ${src.api}`.toLowerCase().includes(q)) return false;
+        if (q && !`${src.name} ${src.id} ${src.api} ${src.detail || ''}`.toLowerCase().includes(q))
+          return false;
         if (statusFilter === 'enabled') return src.enabled;
         if (statusFilter === 'disabled') return !src.enabled;
         if (statusFilter === 'ok') return src.probe?.status === 'ok';
@@ -277,9 +292,8 @@ export default function SourcesPage() {
     }
   };
 
-  const handleProbeAll = async () => {
-    if (batchProbe || filteredRows.length === 0) return;
-    const targets = filteredRows.map((r) => r.src);
+  const probeTargets = async (targets: VideoSource[]) => {
+    if (batchProbe || targets.length === 0) return;
     setBatchProbe({ done: 0, total: targets.length });
     const queue = [...targets];
     let done = 0;
@@ -314,6 +328,55 @@ export default function SourcesPage() {
     toast.success(`已完成 ${targets.length} 个视频源的搜索能力检测`);
   };
 
+  const handleProbeAll = async () => {
+    await probeTargets(filteredRows.map((r) => r.src));
+  };
+
+  const handleProbeSelected = async () => {
+    const targets = sources.filter((s) => activeSelectedIds.has(s.id));
+    await probeTargets(targets);
+  };
+
+  const toggleSelectOne = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = (checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const { src } of filteredRows) {
+        if (checked) next.add(src.id);
+        else next.delete(src.id);
+      }
+      return next;
+    });
+  };
+
+  const batchSetEnabled = (enabled: boolean) => {
+    if (activeSelectedIds.size === 0) return;
+    const count = activeSelectedIds.size;
+    setSources((prev) =>
+      prev.map((item) => (activeSelectedIds.has(item.id) ? { ...item, enabled } : item)),
+    );
+    setDirty(true);
+    toast.success(`已${enabled ? '启用' : '关闭'} ${count} 个视频源，点击“保存更改”生效`);
+  };
+
+  const confirmBatchDelete = () => {
+    if (activeSelectedIds.size === 0) return;
+    const count = activeSelectedIds.size;
+    setSources((prev) => prev.filter((item) => !activeSelectedIds.has(item.id)));
+    setSelectedIds(new Set());
+    setBatchDeleteOpen(false);
+    setDirty(true);
+    toast.success(`已删除 ${count} 个视频源，点击“保存更改”生效`);
+  };
+
   const handleDisableBad = () => {
     let count = 0;
     const next = sources.map((s) => {
@@ -341,6 +404,7 @@ export default function SourcesPage() {
     const id = f.id.trim();
     const name = f.name.trim();
     const api = f.api.trim();
+    const detail = f.detail.trim();
     if (!id || !name || !api) {
       toast.error('请填写完整的 ID、名称和 API 地址');
       return null;
@@ -352,6 +416,9 @@ export default function SourcesPage() {
       enabled: f.enabled,
       proxy: f.proxy || undefined,
     };
+    if (detail && detail !== api) {
+      next.detail = detail;
+    }
     if (f.timeoutMs.trim() && Number(f.timeoutMs) > 0) {
       next.timeoutMs = Math.max(1000, Math.min(60000, Math.round(Number(f.timeoutMs))));
     }
@@ -390,6 +457,7 @@ export default function SourcesPage() {
       id: s.id,
       name: s.name,
       api: s.api,
+      detail: s.detail || '',
       timeoutMs: s.timeoutMs ? String(s.timeoutMs) : '',
       retries: typeof s.retries === 'number' ? String(s.retries) : '',
       weight: s.weight ? String(s.weight) : '',
@@ -623,6 +691,57 @@ export default function SourcesPage() {
         </div>
       )}
 
+      {activeSelectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3.5 py-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium tabular-nums text-foreground">
+              已选 {activeSelectedIds.size} 个源
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSelectedIds(new Set())}
+              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              取消选择
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" variant="outline" size="sm" onClick={() => batchSetEnabled(true)}>
+              批量启用
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => batchSetEnabled(false)}
+            >
+              批量关闭
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={Boolean(batchProbe)}
+              onClick={() => void handleProbeSelected()}
+            >
+              {batchProbe ? <Spinner className="size-3.5" /> : <Activity className="h-3.5 w-3.5" />}
+              批量检测
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => setBatchDeleteOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              批量删除
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Sortable compact table */}
       {isLoading ? (
         <div className="space-y-2 rounded-lg border border-border bg-card p-3">
@@ -655,8 +774,11 @@ export default function SourcesPage() {
       ) : (
         <SortableSourceTable
           rows={filteredRows}
+          selectedIds={activeSelectedIds}
           dragDisabled={keyword.trim() !== '' || statusFilter !== 'all'}
           probingIds={probingIds}
+          onToggleSelect={toggleSelectOne}
+          onToggleSelectAll={toggleSelectAllFiltered}
           onReorder={reorderByIds}
           onToggleEnabled={toggleEnabled}
           onWeightChange={updateWeight}
@@ -724,6 +846,17 @@ export default function SourcesPage() {
                         value={addForm.api}
                         onChange={(e) => setAddForm((f) => ({ ...f, api: e.target.value }))}
                         placeholder="https://example.com/api.php/provide/vod"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="add-detail">详情地址（可选）</Label>
+                      <Input
+                        id="add-detail"
+                        type="url"
+                        value={addForm.detail}
+                        onChange={(e) => setAddForm((f) => ({ ...f, detail: e.target.value }))}
+                        placeholder="留空则默认使用 API 地址"
                       />
                     </div>
 
@@ -1059,6 +1192,17 @@ export default function SourcesPage() {
               />
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-detail">详情地址（可选）</Label>
+              <Input
+                id="edit-detail"
+                type="url"
+                value={editForm.detail}
+                onChange={(e) => setEditForm((f) => ({ ...f, detail: e.target.value }))}
+                placeholder="留空则默认使用 API 地址"
+              />
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="edit-weight">搜索权重</Label>
@@ -1138,6 +1282,27 @@ export default function SourcesPage() {
               <Button type="submit">确定</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Batch delete confirmation Dialog */}
+      <Dialog open={batchDeleteOpen} onOpenChange={setBatchDeleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>确认批量删除</DialogTitle>
+            <DialogDescription>
+              将从列表中移除已选中的 {activeSelectedIds.size}{' '}
+              个视频源，点击页面右上角「保存更改」后正式生效。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setBatchDeleteOpen(false)}>
+              取消
+            </Button>
+            <Button type="button" variant="destructive" onClick={confirmBatchDelete}>
+              确认删除
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

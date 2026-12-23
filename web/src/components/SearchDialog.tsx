@@ -2,6 +2,7 @@ import { Play, Search as SearchIcon, SearchX, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { PosterImage } from '@/components/media/PosterImage';
 import { SourceFilter } from '@/components/SourcePickerSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -153,7 +154,7 @@ export function SearchDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         showCloseButton={false}
-        className="top-[12%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+        className="top-[12%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-3xl"
       >
         <DialogTitle className="sr-only">搜索视频</DialogTitle>
 
@@ -292,13 +293,20 @@ export function SearchDialog() {
               <Progress value={pct} className="h-0.5 rounded-none" />
             )}
 
-            <ScrollArea className="h-[min(60svh,440px)]">
+            <ScrollArea className="h-[min(64svh,500px)]">
               {displayItems.length === 0 && isLoading ? (
-                <div className="divide-y divide-border/60">
+                <div className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2">
                   {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="space-y-1.5 px-4 py-3">
-                      <Skeleton className="h-4 w-2/5" />
-                      <Skeleton className="h-3 w-3/5" />
+                    <div
+                      key={i}
+                      className="flex items-center gap-3 rounded-lg border border-border/60 p-2"
+                    >
+                      <Skeleton className="h-18 w-12 shrink-0 rounded-md" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-3 w-1/2" />
+                        <Skeleton className="h-3 w-2/3" />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -317,7 +325,7 @@ export function SearchDialog() {
                   </p>
                 </div>
               ) : (
-                <ul className="divide-y divide-border/60">
+                <ul className="grid grid-cols-1 gap-2 p-3 sm:grid-cols-2">
                   {displayItems.map((item) => {
                     const { primary, candidates } = item;
                     const aggregateCount = item.sourceNames
@@ -326,33 +334,29 @@ export function SearchDialog() {
                         ? new Set(candidates.map((c) => c.source)).size
                         : 1;
                     const episodes = primary.episodes?.length || 0;
-                    const metaParts: string[] = [];
-                    if (aggregateCount > 1) {
-                      metaParts.push(`${aggregateCount} 个源 · ${primary.source_name}`);
-                    } else if (primary.source_name) {
-                      metaParts.push(primary.source_name);
-                    }
-                    if (primary.remark) {
-                      metaParts.push(primary.remark);
-                    } else if (episodes > 1) {
-                      metaParts.push(`${episodes} 集`);
-                    }
-                    if (primary.type_name) {
-                      metaParts.push(primary.type_name);
-                    }
+                    const detailMeta = [
+                      primary.remark || (episodes > 1 ? `${episodes} 集` : ''),
+                      primary.type_name,
+                      primary.area,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
                     const isRouting = routingKey === item.key;
 
                     return (
-                      <li key={item.key}>
+                      <li key={item.key} className="min-w-0">
                         <button
                           type="button"
                           disabled={routingKey !== null}
                           onClick={() => void handleSelectItem(item)}
-                          className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:opacity-60"
+                          className="group flex w-full cursor-pointer items-center gap-3 rounded-lg border border-border/70 bg-card/60 p-2 text-left transition-colors hover:border-foreground/20 hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-medium text-foreground">
+                          <div className="relative h-18 w-12 shrink-0 overflow-hidden rounded-md bg-muted">
+                            <PosterImage src={item.poster} alt={item.title} />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary">
                                 {item.title}
                               </span>
                               {item.year && item.year !== 'unknown' && (
@@ -361,17 +365,28 @@ export function SearchDialog() {
                                 </span>
                               )}
                             </div>
-                            {metaParts.length > 0 && (
-                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                {metaParts.join(' · ')}
-                              </p>
+                            <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                              {aggregateCount > 1 && (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4.5 shrink-0 px-1.5 text-[11px] font-medium tabular-nums"
+                                >
+                                  {aggregateCount} 个源
+                                </Badge>
+                              )}
+                              {primary.source_name && (
+                                <span className="truncate">{primary.source_name}</span>
+                              )}
+                            </div>
+                            {detailMeta && (
+                              <p className="truncate text-xs text-muted-foreground">{detailMeta}</p>
                             )}
                           </div>
                           {isRouting ? (
                             <Spinner className="size-4 shrink-0 text-muted-foreground" />
                           ) : (
                             <Play
-                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-foreground"
                               strokeWidth={2}
                             />
                           )}

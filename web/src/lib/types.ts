@@ -13,6 +13,7 @@ export interface VideoSource {
   id: string;
   name: string;
   api: string;
+  detail?: string;
   enabled: boolean;
   weight?: number;
   proxy?: boolean;

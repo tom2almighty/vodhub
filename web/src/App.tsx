@@ -125,10 +125,21 @@ function AnimatedRoutes() {
   );
 }
 
+function ScrollToTop() {
+  const { pathname, key } = useLocation();
+  const scrollKey = pathname === '/play' ? `${pathname}:${key}` : pathname;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to top on pathname change and every /play navigation
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [scrollKey]);
+  return null;
+}
+
 function ProtectedShell() {
   return (
     <SearchDialogProvider>
       <HistoryDialogProvider>
+        <ScrollToTop />
         <Navbar />
         <main>
           <Suspense fallback={<Loading />}>

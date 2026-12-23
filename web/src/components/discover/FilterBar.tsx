@@ -13,7 +13,7 @@ export function FilterRow({
 }) {
   return (
     <div className={cn('flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3', className)}>
-      <span className="shrink-0 text-xs font-medium text-muted-foreground sm:w-10 sm:pt-1.5">
+      <span className="shrink-0 text-sm font-medium text-muted-foreground sm:flex sm:h-8 sm:w-12 sm:items-center">
         {label}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{children}</div>

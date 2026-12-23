@@ -18,6 +18,7 @@ import { Activity, ArrowUpToLine, GripVertical, Pencil, Trash2 } from 'lucide-re
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
@@ -39,8 +40,11 @@ export interface SourceTableRowItem {
 
 interface SortableSourceTableProps {
   rows: SourceTableRowItem[];
+  selectedIds: Set<string>;
   dragDisabled: boolean;
   probingIds: Set<string>;
+  onToggleSelect: (id: string, checked: boolean) => void;
+  onToggleSelectAll: (checked: boolean) => void;
   onReorder: (activeId: string, overId: string) => void;
   onToggleEnabled: (index: number, enabled: boolean) => void;
   onWeightChange: (index: number, weight: number) => void;
@@ -181,8 +185,10 @@ function WeightCellInput({
 
 function SortableRow({
   item,
+  selected,
   dragDisabled,
   probing,
+  onToggleSelect,
   onToggleEnabled,
   onWeightChange,
   onPinTop,
@@ -191,8 +197,10 @@ function SortableRow({
   onDelete,
 }: {
   item: SourceTableRowItem;
+  selected: boolean;
   dragDisabled: boolean;
   probing: boolean;
+  onToggleSelect: (id: string, checked: boolean) => void;
   onToggleEnabled: (index: number, enabled: boolean) => void;
   onWeightChange: (index: number, weight: number) => void;
   onPinTop: (index: number) => void;
@@ -201,6 +209,7 @@ function SortableRow({
   onDelete: (index: number) => void;
 }) {
   const { src, index } = item;
+  const hasCustomDetail = Boolean(src.detail && src.detail !== src.api);
   const {
     attributes,
     listeners,
@@ -225,9 +234,18 @@ function SortableRow({
       style={style}
       className={cn(
         !src.enabled && 'bg-muted/25 text-muted-foreground',
+        selected && 'bg-primary/5',
         isDragging && 'relative z-20 bg-card shadow-md ring-1 ring-primary/30',
       )}
     >
+      <TableCell className="w-10 pr-1 pl-3">
+        <Checkbox
+          checked={selected}
+          onCheckedChange={(checked) => onToggleSelect(src.id, Boolean(checked))}
+          aria-label={`选择 ${src.name}`}
+        />
+      </TableCell>
+
       <TableCell className="w-16 pr-1 pl-2">
         <div className="flex items-center gap-1">
           <button
@@ -281,6 +299,14 @@ function SortableRow({
         >
           {formatShortUrl(src.api)}
         </p>
+        {hasCustomDetail && src.detail && (
+          <p
+            className="mt-0.5 truncate font-mono text-xs text-muted-foreground/80 md:hidden"
+            title={`详情地址：${src.detail}`}
+          >
+            详情: {formatShortUrl(src.detail)}
+          </p>
+        )}
       </TableCell>
 
       <TableCell className="hidden max-w-64 md:table-cell">
@@ -290,6 +316,14 @@ function SortableRow({
         >
           {formatShortUrl(src.api)}
         </p>
+        {hasCustomDetail && src.detail && (
+          <p
+            className="mt-0.5 truncate font-mono text-xs text-muted-foreground/75"
+            title={`详情地址：${src.detail}`}
+          >
+            详情: {formatShortUrl(src.detail)}
+          </p>
+        )}
       </TableCell>
 
       <TableCell className="w-20">
@@ -353,8 +387,11 @@ function SortableRow({
 
 export function SortableSourceTable({
   rows,
+  selectedIds,
   dragDisabled,
   probingIds,
+  onToggleSelect,
+  onToggleSelectAll,
   onReorder,
   onToggleEnabled,
   onWeightChange,
@@ -368,6 +405,10 @@ export function SortableSourceTable({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  const selectedCountInRows = rows.reduce((acc, r) => acc + (selectedIds.has(r.src.id) ? 1 : 0), 0);
+  const allSelected = rows.length > 0 && selectedCountInRows === rows.length;
+  const someSelected = selectedCountInRows > 0 && selectedCountInRows < rows.length;
+
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -380,7 +421,15 @@ export function SortableSourceTable({
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-16 pl-3 text-xs text-muted-foreground">排序</TableHead>
+              <TableHead className="w-10 pr-1 pl-3">
+                <Checkbox
+                  checked={allSelected}
+                  indeterminate={someSelected}
+                  onCheckedChange={(checked) => onToggleSelectAll(Boolean(checked))}
+                  aria-label="全选当前列表"
+                />
+              </TableHead>
+              <TableHead className="w-16 pl-2 text-xs text-muted-foreground">排序</TableHead>
               <TableHead className="w-14 text-xs text-muted-foreground">启用</TableHead>
               <TableHead className="text-xs text-muted-foreground">名称</TableHead>
               <TableHead className="hidden text-xs text-muted-foreground md:table-cell">
@@ -399,8 +448,10 @@ export function SortableSourceTable({
                 <SortableRow
                   key={item.src.id}
                   item={item}
+                  selected={selectedIds.has(item.src.id)}
                   dragDisabled={dragDisabled}
                   probing={probingIds.has(item.src.id)}
+                  onToggleSelect={onToggleSelect}
                   onToggleEnabled={onToggleEnabled}
                   onWeightChange={onWeightChange}
                   onPinTop={onPinTop}

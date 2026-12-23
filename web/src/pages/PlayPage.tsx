@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowLeft,
   ChevronDown,
   ChevronLeft,
@@ -6,6 +7,7 @@ import {
   ChevronUp,
   Maximize2,
   Minimize2,
+  RefreshCw,
   Search,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -68,6 +70,8 @@ export default function PlayPage() {
   const [episodeIndex, setEpisodeIndex] = useState(0);
   const [availableSources, setAvailableSources] = useState<SearchResult[]>([]);
   const [switching, setSwitching] = useState(false);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [startTime, setStartTime] = useState(0);
   const [theaterMode, setTheaterMode] = useState<boolean>(readTheaterPref);
   const [isPortrait, setIsPortrait] = useState(false);
@@ -147,6 +151,7 @@ export default function PlayPage() {
     switchSeqRef.current += 1;
     lastSaveRef.current = 0;
     setSwitching(false);
+    setPlayError(null);
     setError(null);
     setIsPortrait(false);
     setDescExpanded(false);
@@ -216,7 +221,14 @@ export default function PlayPage() {
     if (duration && Number.isFinite(duration)) {
       snapshotRef.current.total = duration;
     }
+    setPlayError(null);
     setSwitching(false);
+  }, []);
+
+  const handlePlayerError = useCallback((err: unknown) => {
+    console.error('播放器错误', err);
+    setSwitching(false);
+    setPlayError('当前线路加载失败（可能存在跨域限制或资源失效），请切换其他播放源');
   }, []);
 
   const handleAspectChange = useCallback((info: { isPortrait: boolean }) => {
@@ -239,6 +251,7 @@ export default function PlayPage() {
   const handleEpisodeChange = useCallback(
     (ep: number) => {
       persistProgress(true);
+      setPlayError(null);
       setSwitching(false);
       setStartTime(0);
       setEpisodeIndex(ep - 1);
@@ -258,6 +271,7 @@ export default function PlayPage() {
       const seq = switchSeqRef.current + 1;
       switchSeqRef.current = seq;
 
+      setPlayError(null);
       setSwitching(true);
       try {
         const nd = await fetchSourceDetail(newSource, newId, controller.signal);
@@ -293,6 +307,14 @@ export default function PlayPage() {
     [currentSource, currentId, title, persistProgress],
   );
 
+  const handleSwitchNextSource = useCallback(() => {
+    if (availableSources.length <= 1) return;
+    const idx = availableSources.findIndex((s) => s.source === currentSource && s.id === currentId);
+    const next = availableSources[(idx + 1) % availableSources.length];
+    if (!next) return;
+    void handleSourceChange(next.source, next.id, next.source_name);
+  }, [availableSources, currentSource, currentId, handleSourceChange]);
+
   if (loading) {
     return (
       <div className="flex min-h-[calc(100svh-3.5rem)] items-center justify-center">
@@ -321,7 +343,7 @@ export default function PlayPage() {
     );
   }
 
-  const playerKey = `${currentSource}+${currentId}+${episodeIndex}`;
+  const playerKey = `${currentSource}+${currentId}+${episodeIndex}+${reloadNonce}`;
   const hasPrev = episodeIndex > 0;
   const hasNext = episodeIndex < totalEpisodes - 1;
 
@@ -461,11 +483,49 @@ export default function PlayPage() {
               onCanPlay={handleCanPlay}
               onPause={handlePause}
               onAspectChange={handleAspectChange}
-              onError={(err) => console.error('播放器错误', err)}
+              onError={handlePlayerError}
             />
           </Suspense>
         )}
       </div>
+      {playError && !switching && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-foreground/85 px-6 text-center backdrop-blur-sm dark:bg-background/85">
+          <AlertCircle className="h-7 w-7 text-warning" />
+          <p className="max-w-md text-sm text-background dark:text-foreground">{playError}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {availableSources.length > 1 && (
+              <Button type="button" size="sm" onClick={handleSwitchNextSource}>
+                切换下一源
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setPlayError(null);
+                setReloadNonce((n) => n + 1);
+              }}
+              className="gap-1.5"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              重试当前
+            </Button>
+            {title.trim() && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openSearch(title.trim())}
+                className="gap-1.5 border-background/25 bg-background/10 text-background hover:bg-background/20 hover:text-background dark:border-border dark:bg-card dark:text-foreground dark:hover:bg-accent"
+              >
+                <Search className="h-3.5 w-3.5" />
+                全站搜索更多源
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
       {switching && (
         <div className="absolute inset-0 flex items-center justify-center bg-foreground/80 backdrop-blur-sm dark:bg-background/80">
           <div className="flex items-center gap-2 text-sm text-background dark:text-foreground">
