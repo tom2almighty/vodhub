@@ -5,6 +5,7 @@ import { SourcePickerSheet } from '@/components/SourcePickerSheet';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
+import { useHistoryDialog } from '@/hooks/useHistoryDialog';
 import { useSearchDialog } from '@/hooks/useSearchDialog';
 import { cn } from '@/lib/utils';
 import { BrandMark } from './BrandMark';
@@ -42,6 +43,7 @@ export function Navbar() {
   const location = useLocation();
   const { logout, isAdmin } = useAuth();
   const { openSearch } = useSearchDialog();
+  const { open: historyOpen, openHistory } = useHistoryDialog();
   const [scrolled, setScrolled] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -53,7 +55,6 @@ export function Navbar() {
   }, []);
 
   const onSourcesPage = location.pathname === '/sources';
-  const onHistoryPage = location.pathname === '/history';
 
   return (
     <nav
@@ -97,10 +98,10 @@ export function Navbar() {
             <Search className="h-4 w-4" />
           </Button>
           <Button
-            variant={onHistoryPage ? 'secondary' : 'ghost'}
+            type="button"
+            variant={historyOpen ? 'secondary' : 'ghost'}
             size="sm"
-            nativeButton={false}
-            render={<Link to="/history" />}
+            onClick={openHistory}
             className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
             aria-label="观看历史"
             title="观看历史"

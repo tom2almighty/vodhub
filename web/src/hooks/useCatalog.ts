@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { fetchCMSCatalogItems, fetchCMSCatalogSources } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
@@ -22,6 +22,17 @@ export function useCMSCatalogSources(kind: DiscoverKind, enabled = true) {
     queryFn: ({ signal }) => fetchCMSCatalogSources(kind, { signal }),
     enabled,
     staleTime: FIVE_MINUTES,
+  });
+}
+
+export function useRefreshCMSCatalog(kind: DiscoverKind) {
+  const queryClient = useQueryClient();
+  const prefsKey = useSourcePrefsKey();
+  return useMutation({
+    mutationFn: () => fetchCMSCatalogSources(kind, { refresh: true }),
+    onSuccess: (fresh) => {
+      queryClient.setQueryData(queryKeys.cmsCatalogSources(kind, prefsKey), fresh);
+    },
   });
 }
 

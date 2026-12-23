@@ -1,16 +1,18 @@
-import { RefreshCw } from 'lucide-react';
+import { Compass, Flame, Library, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { CMSCatalogPanel } from '@/components/discover/CMSCatalogPanel';
+import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
 import { ShortDramaDiscoverPanel } from '@/components/discover/ShortDramaDiscoverPanel';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterGrid } from '@/components/media/PosterGrid';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useRefreshCMSCatalog } from '@/hooks/useCatalog';
 import { useDoubanCategories, useDoubanCategory } from '@/hooks/useDouban';
 import type { DiscoverKind, DoubanKind, RecommendationItem } from '@/lib/types';
 
@@ -61,25 +63,18 @@ function DoubanDiscoverPanel({
 
   return (
     <div className="space-y-5">
-      <p className="text-xs text-muted-foreground">
-        基于豆瓣热门{CHANNEL_LABELS[kind]}，点击片名自动聚合搜索
-      </p>
-
       {options.length > 1 && (
-        <div className="flex flex-wrap gap-2">
+        <FilterRow label="分类">
           {options.map((opt) => (
-            <Badge
+            <FilterButton
               key={opt}
-              variant={opt === activeType ? 'default' : 'secondary'}
-              render={<button type="button" />}
-              aria-pressed={opt === activeType}
+              active={opt === activeType}
               onClick={() => setSearchParams({ sub: opt }, { replace: true })}
-              className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
             >
               {opt}
-            </Badge>
+            </FilterButton>
           ))}
-        </div>
+        </FilterRow>
       )}
 
       {query.isLoading ? (
@@ -175,6 +170,8 @@ export default function ChannelPage() {
   const mode: ChannelMode = searchParams.get('mode') === 'cms' ? 'cms' : 'discover';
   const isShort = kind === 'short';
 
+  const refreshCatalog = useRefreshCMSCatalog(kind);
+
   const switchMode = (nextMode: ChannelMode) => {
     if (nextMode === 'cms') {
       setSearchParams({ mode: 'cms' }, { replace: true });
@@ -185,19 +182,47 @@ export default function ChannelPage() {
 
   return (
     <div className="app-page space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{CHANNEL_LABELS[kind]}</h1>
+      <h1 className="sr-only">{CHANNEL_LABELS[kind]}</h1>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
         <Tabs
           value={mode}
           onValueChange={(v) => {
             if (v === 'discover' || v === 'cms') switchMode(v);
           }}
         >
-          <TabsList>
-            <TabsTrigger value="discover">{isShort ? '红果发现' : '豆瓣发现'}</TabsTrigger>
-            <TabsTrigger value="cms">站内片库</TabsTrigger>
+          <TabsList className="p-1 group-data-horizontal/tabs:h-9">
+            <TabsTrigger value="discover" className="gap-1.5 px-3.5 text-sm">
+              {isShort ? <Flame className="h-4 w-4" /> : <Compass className="h-4 w-4" />}
+              <span>{isShort ? '红果发现' : '豆瓣发现'}</span>
+            </TabsTrigger>
+            <TabsTrigger value="cms" className="gap-1.5 px-3.5 text-sm">
+              <Library className="h-4 w-4" />
+              <span>站内片库</span>
+            </TabsTrigger>
           </TabsList>
         </Tabs>
+
+        {mode === 'cms' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="default"
+            disabled={refreshCatalog.isPending}
+            onClick={() =>
+              refreshCatalog.mutate(undefined, {
+                onSuccess: () => toast.success('已刷新分类缓存'),
+                onError: (err) => toast.error(err instanceof Error ? err.message : '刷新分类失败'),
+              })
+            }
+            className="h-9 gap-1.5 px-3 text-xs sm:text-sm"
+          >
+            <RefreshCw
+              className={refreshCatalog.isPending ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
+            />
+            刷新分类
+          </Button>
+        )}
       </div>
 
       {mode === 'cms' ? (

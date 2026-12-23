@@ -1,19 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterGrid } from '@/components/media/PosterGrid';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/hooks/useAuth';
-import { useCMSCatalogItems, useCMSCatalogSources, useSourcePrefsKey } from '@/hooks/useCatalog';
-import { fetchCMSCatalogSources } from '@/lib/api';
-import { queryKeys } from '@/lib/query';
+import { useCMSCatalogItems, useCMSCatalogSources } from '@/hooks/useCatalog';
 import type { DiscoverKind, SearchResult } from '@/lib/types';
 
 const KIND_LABELS: Record<DiscoverKind, string> = {
@@ -25,10 +21,7 @@ const KIND_LABELS: Record<DiscoverKind, string> = {
 
 export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
   const { isAdmin } = useAuth();
-  const queryClient = useQueryClient();
-  const prefsKey = useSourcePrefsKey();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [refreshing, setRefreshing] = useState(false);
 
   const label = KIND_LABELS[kind];
   const isShort = kind === 'short';
@@ -77,20 +70,6 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
     return () => observer.disconnect();
   }, [itemsQuery]);
 
-  const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      const fresh = await fetchCMSCatalogSources(kind, { refresh: true });
-      queryClient.setQueryData(queryKeys.cmsCatalogSources(kind, prefsKey), fresh);
-      toast.success('已刷新分类缓存');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '刷新分类失败');
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   const selectSource = (sourceId: string) => {
     setSearchParams({ mode: 'cms', src: sourceId }, { replace: true });
   };
@@ -103,28 +82,11 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">
-          自动汇总已启用视频源中的「{label}」栏目，点击直接播放
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={refreshing || cmsSourcesQuery.isLoading}
-          onClick={() => void handleRefresh()}
-          className="h-7 gap-1.5 px-2.5 text-xs"
-        >
-          <RefreshCw className={refreshing ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
-          刷新分类
-        </Button>
-      </div>
-
       {cmsSourcesQuery.isLoading ? (
         <div className="space-y-4">
           <div className="flex gap-2">
             {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-7 w-20 rounded-full" />
+              <Skeleton key={i} className="h-8 w-20 rounded-md" />
             ))}
           </div>
           <PosterGrid>
@@ -179,53 +141,36 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
       ) : (
         <>
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="shrink-0 text-xs text-muted-foreground">片库</span>
-              {cmsSources.map((src) => {
-                const active = src.id === activeSourceId;
-                return (
-                  <Badge
-                    key={src.id}
-                    variant={active ? 'default' : 'secondary'}
-                    render={<button type="button" />}
-                    aria-pressed={active}
-                    onClick={() => selectSource(src.id)}
-                    className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
-                  >
-                    {src.name}
-                    {isShort && src.isDedicated ? ' · 专线' : ''}
-                  </Badge>
-                );
-              })}
-            </div>
+            <FilterRow label="片库">
+              {cmsSources.map((src) => (
+                <FilterButton
+                  key={src.id}
+                  active={src.id === activeSourceId}
+                  onClick={() => selectSource(src.id)}
+                >
+                  {src.name}
+                  {isShort && src.isDedicated ? ' · 专线' : ''}
+                </FilterButton>
+              ))}
+            </FilterRow>
 
             {activeSource && activeSource.categories.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="shrink-0 text-xs text-muted-foreground">分类</span>
+              <FilterRow label="分类">
                 {activeSource.isDedicated && (
-                  <Badge
-                    variant={activeCategory === '' ? 'default' : 'secondary'}
-                    render={<button type="button" />}
-                    aria-pressed={activeCategory === ''}
-                    onClick={() => selectCategory('')}
-                    className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
-                  >
+                  <FilterButton active={activeCategory === ''} onClick={() => selectCategory('')}>
                     全部
-                  </Badge>
+                  </FilterButton>
                 )}
                 {activeSource.categories.map((cat) => (
-                  <Badge
+                  <FilterButton
                     key={cat.id}
-                    variant={activeCategory === cat.id ? 'default' : 'secondary'}
-                    render={<button type="button" />}
-                    aria-pressed={activeCategory === cat.id}
+                    active={activeCategory === cat.id}
                     onClick={() => selectCategory(cat.id)}
-                    className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
                   >
                     {cat.name}
-                  </Badge>
+                  </FilterButton>
                 ))}
-              </div>
+              </FilterRow>
             )}
           </div>
 

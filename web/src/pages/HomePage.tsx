@@ -1,25 +1,16 @@
 import { ChevronRight, Megaphone, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PosterCard } from '@/components/media/PosterCard';
-import { PosterRow } from '@/components/media/PosterRow';
+import { PosterRow, PosterRowSkeleton } from '@/components/media/PosterRow';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useCMSCatalogItems, useCMSCatalogSources } from '@/hooks/useCatalog';
 import { useRecommendations } from '@/hooks/useDouban';
-import { useHistory } from '@/hooks/useHistory';
 import { useShortDramaHome } from '@/hooks/useShortDrama';
 import { useSite } from '@/hooks/useSite';
-import type { DoubanKind, PlayRecord, RecommendationItem } from '@/lib/types';
-import { parseStorageKey } from '@/lib/utils';
+import type { DoubanKind, RecommendationItem } from '@/lib/types';
 
 const DISMISS_KEY = 'vodhub_announcement_dismissed';
-
-interface HistoryItem extends PlayRecord {
-  storageKey: string;
-  source: string;
-  id: string;
-}
 
 function readDismissed(): string {
   try {
@@ -67,57 +58,6 @@ function Announcement() {
   );
 }
 
-function ContinueWatchingSection() {
-  const { data: records } = useHistory();
-
-  const items = useMemo<HistoryItem[]>(() => {
-    return Object.entries(records)
-      .map(([storageKey, rec]) => {
-        const parsed = parseStorageKey(storageKey);
-        if (!parsed) return null;
-        return { ...rec, storageKey, source: parsed.source, id: parsed.id };
-      })
-      .filter((x): x is HistoryItem => x !== null)
-      .sort((a, b) => b.save_time - a.save_time)
-      .slice(0, 12);
-  }, [records]);
-
-  if (items.length === 0) return null;
-
-  return (
-    <section>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold tracking-tight md:text-xl">继续观看</h2>
-        <Link
-          to="/history"
-          className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          全部历史 <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
-        </Link>
-      </div>
-      <PosterRow label="继续观看">
-        {items.map((item) => (
-          <PosterCard
-            key={item.storageKey}
-            variant="history"
-            title={item.title}
-            poster={item.cover}
-            year={item.year}
-            source={item.source}
-            id={item.id}
-            sourceName={item.source_name}
-            episodes={item.total_episodes}
-            currentEpisode={item.index + 1}
-            progress={item.play_time}
-            totalTime={item.total_time}
-            query={item.search_title}
-          />
-        ))}
-      </PosterRow>
-    </section>
-  );
-}
-
 function RecommendationSection({
   label,
   items,
@@ -141,11 +81,7 @@ function RecommendationSection({
         </Link>
       </div>
       {loading ? (
-        <div className="flex gap-3 overflow-hidden">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-2/3 w-32 shrink-0 sm:w-44" />
-          ))}
-        </div>
+        <PosterRowSkeleton />
       ) : items.length === 0 ? (
         <Empty className="border border-border bg-card py-12">
           <EmptyHeader>
@@ -153,8 +89,8 @@ function RecommendationSection({
           </EmptyHeader>
         </Empty>
       ) : (
-        <PosterRow label={label}>
-          {items.map((item) => (
+        <PosterRow>
+          {items.slice(0, 8).map((item) => (
             <PosterCard
               key={item.id}
               variant="douban"
@@ -214,14 +150,10 @@ function ShortDramaHomeSection() {
       </div>
 
       {isLoading ? (
-        <div className="flex gap-3 overflow-hidden">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-2/3 w-32 shrink-0 sm:w-44" />
-          ))}
-        </div>
+        <PosterRowSkeleton />
       ) : hongguoItems.length > 0 ? (
-        <PosterRow label="短剧">
-          {hongguoItems.map((item) => (
+        <PosterRow>
+          {hongguoItems.slice(0, 8).map((item) => (
             <PosterCard
               key={item.id}
               variant="short"
@@ -235,8 +167,8 @@ function ShortDramaHomeSection() {
           ))}
         </PosterRow>
       ) : usingCMS ? (
-        <PosterRow label="短剧">
-          {cmsItems.slice(0, 18).map((item) => (
+        <PosterRow>
+          {cmsItems.slice(0, 8).map((item) => (
             <PosterCard
               key={`${item.source}:${item.id}`}
               variant="search"
@@ -272,7 +204,6 @@ export default function HomePage() {
   return (
     <div className="app-page space-y-10">
       <Announcement />
-      <ContinueWatchingSection />
       <RecommendationSection
         label="电影"
         items={movies}

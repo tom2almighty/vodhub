@@ -10,6 +10,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router-dom';
+import { HistoryDialog } from '@/components/HistoryDialog';
 import { BackToTop } from '@/components/layout/BackToTop';
 import { BottomTabBar } from '@/components/layout/BottomTabBar';
 import { Navbar } from '@/components/layout/Navbar';
@@ -18,12 +19,12 @@ import { SearchDialog } from '@/components/SearchDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { Spinner } from '@/components/ui/spinner';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { HistoryDialogProvider, useHistoryDialog } from '@/hooks/useHistoryDialog';
 import { SearchDialogProvider, useSearchDialog } from '@/hooks/useSearchDialog';
 import { queryClient } from '@/lib/query';
 
 const HomePage = lazy(() => import('@/pages/HomePage'));
 const ChannelPage = lazy(() => import('@/pages/ChannelPage'));
-const HistoryPage = lazy(() => import('@/pages/HistoryPage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const PlayPage = lazy(() => import('@/pages/PlayPage'));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage'));
@@ -82,6 +83,21 @@ function LegacySearchRedirect() {
   return null;
 }
 
+function LegacyHistoryRedirect() {
+  const navigate = useNavigate();
+  const { openHistory } = useHistoryDialog();
+  const triggered = useRef(false);
+
+  useEffect(() => {
+    if (triggered.current) return;
+    triggered.current = true;
+    openHistory();
+    navigate('/', { replace: true });
+  }, [navigate, openHistory]);
+
+  return null;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
   return (
@@ -92,7 +108,7 @@ function AnimatedRoutes() {
           <Route path="/browse/:kind" element={<ChannelPage />} />
           <Route path="/douban" element={<LegacyDoubanRedirect />} />
           <Route path="/search" element={<LegacySearchRedirect />} />
-          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/history" element={<LegacyHistoryRedirect />} />
           <Route path="/play" element={<PlayPage />} />
           <Route
             path="/sources"
@@ -112,15 +128,18 @@ function AnimatedRoutes() {
 function ProtectedShell() {
   return (
     <SearchDialogProvider>
-      <Navbar />
-      <main>
-        <Suspense fallback={<Loading />}>
-          <AnimatedRoutes />
-        </Suspense>
-      </main>
-      <BackToTop />
-      <BottomTabBar />
-      <SearchDialog />
+      <HistoryDialogProvider>
+        <Navbar />
+        <main>
+          <Suspense fallback={<Loading />}>
+            <AnimatedRoutes />
+          </Suspense>
+        </main>
+        <BackToTop />
+        <BottomTabBar />
+        <SearchDialog />
+        <HistoryDialog />
+      </HistoryDialogProvider>
     </SearchDialogProvider>
   );
 }

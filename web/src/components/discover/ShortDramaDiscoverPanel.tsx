@@ -1,9 +1,9 @@
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterGrid } from '@/components/media/PosterGrid';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -62,63 +62,46 @@ export function ShortDramaDiscoverPanel({ onSwitchToCMS }: { onSwitchToCMS: () =
 
   return (
     <div className="space-y-5">
-      <p className="text-xs text-muted-foreground">基于红果公开榜单与分类，点击片名自动聚合搜索</p>
-
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="shrink-0 text-xs text-muted-foreground">榜单</span>
+        <FilterRow label="榜单">
           {rankChannels.map((ch) => (
-            <Badge
+            <FilterButton
               key={ch.key}
-              variant={ch.key === activeChannelKey ? 'default' : 'secondary'}
-              render={<button type="button" />}
-              aria-pressed={ch.key === activeChannelKey}
+              active={ch.key === activeChannelKey}
               onClick={() => selectChannel(ch.key)}
-              className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
             >
               {ch.label}
-            </Badge>
+            </FilterButton>
           ))}
-          <span className="ml-1 shrink-0 text-xs text-muted-foreground">分类</span>
+        </FilterRow>
+
+        <FilterRow label="分类">
           {categoryChannels.map((ch) => (
-            <Badge
+            <FilterButton
               key={ch.key}
-              variant={ch.key === activeChannelKey ? 'default' : 'secondary'}
-              render={<button type="button" />}
-              aria-pressed={ch.key === activeChannelKey}
+              active={ch.key === activeChannelKey}
               onClick={() => selectChannel(ch.key)}
-              className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
             >
               {ch.label}
-            </Badge>
+            </FilterButton>
           ))}
-        </div>
+        </FilterRow>
 
         {activeChannel?.hasGenre && genres.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="shrink-0 text-xs text-muted-foreground">题材</span>
-            <Badge
-              variant={activeGenre === '' ? 'default' : 'secondary'}
-              render={<button type="button" />}
-              aria-pressed={activeGenre === ''}
-              onClick={() => selectGenre('')}
-              className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
-            >
+          <FilterRow label="题材">
+            <FilterButton active={activeGenre === ''} onClick={() => selectGenre('')}>
               全部题材
-            </Badge>
+            </FilterButton>
             {genres.map((g) => (
-              <Badge
+              <FilterButton
                 key={g.slug}
-                variant={activeGenre === g.slug ? 'default' : 'secondary'}
-                render={<button type="button" />}
-                aria-pressed={activeGenre === g.slug}
+                active={activeGenre === g.slug}
                 onClick={() => selectGenre(g.slug)}
-                className="h-auto cursor-pointer px-3 py-1 text-xs font-medium transition-colors"
               >
                 {g.label}
-              </Badge>
+              </FilterButton>
             ))}
-          </div>
+          </FilterRow>
         )}
       </div>
 
