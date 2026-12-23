@@ -50,6 +50,12 @@ function compactText(value: string): string {
   return normalizeText(value).replace(STRIP_PUNCTUATION_RE, '');
 }
 
+export function isSameTitleMatch(candidateTitle: string, targetTitle: string): boolean {
+  const candidate = compactText(candidateTitle);
+  const target = compactText(targetTitle);
+  return Boolean(candidate && target && candidate === target);
+}
+
 function scoreTitleRelevance(item: SearchResult, query: string): number {
   const normalizedQuery = normalizeText(query);
   const compactQuery = compactText(normalizedQuery);

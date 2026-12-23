@@ -88,6 +88,7 @@ export interface RecommendationHomeResult {
 
 export type DoubanKind = 'movie' | 'tv' | 'show';
 export type DiscoverKind = DoubanKind | 'short';
+export type CatalogKind = DiscoverKind | 'all';
 
 export interface DoubanCategoryResult {
   items: RecommendationItem[];
@@ -136,13 +137,21 @@ export interface ShortDramaListResult {
 
 export interface CMSCatalogCategory {
   id: string;
+  pid?: string;
   name: string;
+}
+
+export interface CMSCatalogGroup {
+  id: string;
+  name: string;
+  categories: CMSCatalogCategory[];
 }
 
 export interface CMSCatalogSource {
   id: string;
   name: string;
   isDedicated: boolean;
+  groups: CMSCatalogGroup[];
   categories: CMSCatalogCategory[];
 }
 

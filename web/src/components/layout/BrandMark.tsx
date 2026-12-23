@@ -9,11 +9,11 @@ export function BrandMark({ className }: { className?: string }) {
     <Link
       to="/"
       className={cn(
-        'inline-flex shrink-0 items-center gap-2 text-lg font-semibold tracking-tight transition-colors hover:text-primary',
+        'inline-flex shrink-0 items-center gap-2 text-xl font-semibold tracking-tight transition-colors hover:text-primary',
         className,
       )}
     >
-      <BrandLogo className="size-6" />
+      <BrandLogo className="size-7" />
       <span>{siteName}</span>
     </Link>
   );

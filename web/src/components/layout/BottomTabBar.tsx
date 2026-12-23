@@ -17,18 +17,18 @@ export function BottomTabBar() {
         'shadow-lg',
       )}
     >
-      <ul className="flex items-stretch gap-0.5 p-1">
+      <ul className="flex items-stretch gap-0 p-1">
         {NAV_LINKS.map((l) => {
           const Icon = l.icon;
           const active = l.match(pathname);
           return (
-            <li key={l.href} className="flex-1">
+            <li key={l.href} className="min-w-0 flex-1">
               <Link
                 to={l.href}
                 aria-current={active ? 'page' : undefined}
                 data-active={active}
                 className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5',
+                  'flex flex-col items-center justify-center gap-0.5 rounded-full px-0.5 py-1.5',
                   'text-[11px] font-medium leading-none transition-colors',
                   'text-muted-foreground hover:text-foreground',
                   'data-[active=true]:bg-accent data-[active=true]:text-accent-foreground',

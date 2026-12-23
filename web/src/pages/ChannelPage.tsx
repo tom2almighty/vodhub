@@ -1,9 +1,6 @@
-import { Compass, Flame, Library, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
-import { CMSCatalogPanel } from '@/components/discover/CMSCatalogPanel';
-import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ShortDramaDiscoverPanel } from '@/components/discover/ShortDramaDiscoverPanel';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterGrid } from '@/components/media/PosterGrid';
@@ -12,11 +9,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useRefreshCMSCatalog } from '@/hooks/useCatalog';
 import { useDoubanCategories, useDoubanCategory } from '@/hooks/useDouban';
 import type { DiscoverKind, DoubanKind, RecommendationItem } from '@/lib/types';
-
-type ChannelMode = 'discover' | 'cms';
 
 const DISCOVER_KINDS: readonly DiscoverKind[] = ['movie', 'tv', 'show', 'short'];
 const CHANNEL_LABELS: Record<DiscoverKind, string> = {
@@ -26,13 +20,7 @@ const CHANNEL_LABELS: Record<DiscoverKind, string> = {
   short: '短剧',
 };
 
-function DoubanDiscoverPanel({
-  kind,
-  onSwitchToCMS,
-}: {
-  kind: DoubanKind;
-  onSwitchToCMS: () => void;
-}) {
+function DoubanDiscoverPanel({ kind }: { kind: DoubanKind }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const type = searchParams.get('sub') || '';
 
@@ -64,17 +52,29 @@ function DoubanDiscoverPanel({
   return (
     <div className="space-y-5">
       {options.length > 1 && (
-        <FilterRow label="分类">
-          {options.map((opt) => (
-            <FilterButton
-              key={opt}
-              active={opt === activeType}
-              onClick={() => setSearchParams({ sub: opt }, { replace: true })}
+        <div className="border-b border-border">
+          <Tabs
+            value={activeType}
+            onValueChange={(v) => {
+              if (typeof v === 'string' && v) setSearchParams({ sub: v }, { replace: true });
+            }}
+          >
+            <TabsList
+              variant="line"
+              className="w-full justify-start gap-1 overflow-x-auto scrollbar-hide group-data-horizontal/tabs:h-11"
             >
-              {opt}
-            </FilterButton>
-          ))}
-        </FilterRow>
+              {options.map((opt) => (
+                <TabsTrigger
+                  key={opt}
+                  value={opt}
+                  className="flex-none px-4 text-base font-semibold"
+                >
+                  {opt}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
       )}
 
       {query.isLoading ? (
@@ -99,8 +99,8 @@ function DoubanDiscoverPanel({
                   <RefreshCw className="h-3.5 w-3.5" />
                   重试
                 </Button>
-                <Button type="button" size="sm" onClick={onSwitchToCMS}>
-                  切换站内片库
+                <Button size="sm" nativeButton={false} render={<Link to="/library" />}>
+                  前往站内片库
                 </Button>
               </div>
             </EmptyDescription>
@@ -112,13 +112,13 @@ function DoubanDiscoverPanel({
             <EmptyTitle>暂无内容</EmptyTitle>
             <EmptyDescription>
               <Button
-                type="button"
                 variant="outline"
                 size="sm"
                 className="mt-3"
-                onClick={onSwitchToCMS}
+                nativeButton={false}
+                render={<Link to="/library" />}
               >
-                查看站内片库
+                前往站内片库
               </Button>
             </EmptyDescription>
           </EmptyHeader>
@@ -162,76 +162,21 @@ function DoubanDiscoverPanel({
 
 export default function ChannelPage() {
   const { kind: rawKind } = useParams<{ kind: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+
+  if (searchParams.get('mode') === 'cms') {
+    return <Navigate to="/library" replace />;
+  }
 
   const kind: DiscoverKind = (DISCOVER_KINDS as readonly string[]).includes(rawKind ?? '')
     ? (rawKind as DiscoverKind)
     : 'movie';
-  const mode: ChannelMode = searchParams.get('mode') === 'cms' ? 'cms' : 'discover';
   const isShort = kind === 'short';
-
-  const refreshCatalog = useRefreshCMSCatalog(kind);
-
-  const switchMode = (nextMode: ChannelMode) => {
-    if (nextMode === 'cms') {
-      setSearchParams({ mode: 'cms' }, { replace: true });
-    } else {
-      setSearchParams({}, { replace: true });
-    }
-  };
 
   return (
     <div className="app-page space-y-5">
       <h1 className="sr-only">{CHANNEL_LABELS[kind]}</h1>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
-        <Tabs
-          value={mode}
-          onValueChange={(v) => {
-            if (v === 'discover' || v === 'cms') switchMode(v);
-          }}
-        >
-          <TabsList className="p-1 group-data-horizontal/tabs:h-9">
-            <TabsTrigger value="discover" className="gap-1.5 px-3.5 text-sm">
-              {isShort ? <Flame className="h-4 w-4" /> : <Compass className="h-4 w-4" />}
-              <span>{isShort ? '红果发现' : '豆瓣发现'}</span>
-            </TabsTrigger>
-            <TabsTrigger value="cms" className="gap-1.5 px-3.5 text-sm">
-              <Library className="h-4 w-4" />
-              <span>站内片库</span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        {mode === 'cms' && (
-          <Button
-            type="button"
-            variant="outline"
-            size="default"
-            disabled={refreshCatalog.isPending}
-            onClick={() =>
-              refreshCatalog.mutate(undefined, {
-                onSuccess: () => toast.success('已刷新分类缓存'),
-                onError: (err) => toast.error(err instanceof Error ? err.message : '刷新分类失败'),
-              })
-            }
-            className="h-9 gap-1.5 px-3 text-xs sm:text-sm"
-          >
-            <RefreshCw
-              className={refreshCatalog.isPending ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
-            />
-            刷新分类
-          </Button>
-        )}
-      </div>
-
-      {mode === 'cms' ? (
-        <CMSCatalogPanel kind={kind} />
-      ) : isShort ? (
-        <ShortDramaDiscoverPanel onSwitchToCMS={() => switchMode('cms')} />
-      ) : (
-        <DoubanDiscoverPanel kind={kind} onSwitchToCMS={() => switchMode('cms')} />
-      )}
+      {isShort ? <ShortDramaDiscoverPanel /> : <DoubanDiscoverPanel kind={kind} />}
     </div>
   );
 }

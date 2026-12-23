@@ -18,7 +18,7 @@ function NavLinks({ pathname }: { pathname: string }) {
   return (
     <div className="hidden md:inline-flex">
       <Tabs value={currentTab}>
-        <TabsList>
+        <TabsList className="p-1 group-data-horizontal/tabs:h-10">
           {NAV_LINKS.map((l) => {
             const Icon = l.icon;
             return (
@@ -26,9 +26,15 @@ function NavLinks({ pathname }: { pathname: string }) {
                 key={l.href}
                 value={l.href}
                 nativeButton={false}
-                render={<Link to={l.href} aria-label={l.label} className="gap-1.5" />}
+                render={
+                  <Link
+                    to={l.href}
+                    aria-label={l.label}
+                    className="gap-1.5 px-2.5 text-sm lg:px-3 xl:px-3.5 xl:text-base"
+                  />
+                }
               >
-                <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+                <Icon className="hidden h-4 w-4 lg:inline-block" strokeWidth={2} />
                 <span>{l.label}</span>
               </TabsTrigger>
             );
@@ -55,6 +61,10 @@ export function Navbar() {
   }, []);
 
   const onSourcesPage = location.pathname === '/sources';
+  const searchShortcut =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+      ? '⌘K'
+      : 'Ctrl K';
 
   return (
     <nav
@@ -68,7 +78,7 @@ export function Navbar() {
         'data-[scrolled=false]:bg-background/40 data-[scrolled=false]:backdrop-blur-sm',
       )}
     >
-      <div className="app-container flex h-14 items-center gap-3">
+      <div className="app-container flex h-16 items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-4 lg:gap-5">
           <BrandMark />
           <NavLinks pathname={location.pathname} />
@@ -78,19 +88,19 @@ export function Navbar() {
             type="button"
             onClick={() => openSearch()}
             aria-label="搜索片名"
-            className="mr-1 hidden h-8 w-40 cursor-pointer items-center gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:flex lg:w-52"
+            className="mr-1 hidden h-9 w-36 cursor-pointer items-center gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:flex lg:w-44 xl:w-48"
           >
-            <Search className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+            <Search className="h-4 w-4 shrink-0" strokeWidth={2} />
             <span className="flex-1 truncate text-left">搜索片名...</span>
-            <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 font-sans text-[10px] leading-none text-muted-foreground lg:inline-block">
-              /
+            <kbd className="hidden h-5 shrink-0 items-center justify-center rounded border border-border bg-background px-1.5 font-sans text-xs text-muted-foreground lg:inline-flex">
+              {searchShortcut}
             </kbd>
           </button>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground md:hidden"
+            className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground md:hidden"
             aria-label="搜索"
             title="搜索"
             onClick={() => openSearch()}
@@ -102,12 +112,12 @@ export function Navbar() {
             variant={historyOpen ? 'secondary' : 'ghost'}
             size="sm"
             onClick={openHistory}
-            className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+            className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
             aria-label="观看历史"
             title="观看历史"
           >
             <Clock className="h-4 w-4" />
-            <span className="hidden text-xs xl:inline">历史</span>
+            <span className="hidden text-sm xl:inline">历史</span>
           </Button>
           {isAdmin ? (
             <Button
@@ -115,37 +125,37 @@ export function Navbar() {
               size="sm"
               nativeButton={false}
               render={<Link to="/sources" />}
-              className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+              className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
               aria-label="视频源管理"
               title="视频源管理"
             >
               <Settings2 className="h-4 w-4" />
-              <span className="hidden text-xs sm:inline">视频源</span>
+              <span className="hidden text-sm xl:inline">视频源</span>
             </Button>
           ) : (
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+              className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
               aria-label="视频源开关"
               title="视频源开关"
               onClick={() => setPickerOpen(true)}
             >
               <Settings2 className="h-4 w-4" />
-              <span className="hidden text-xs sm:inline">视频源</span>
+              <span className="hidden text-sm xl:inline">视频源</span>
             </Button>
           )}
           <ThemeToggle />
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+            className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
             aria-label="退出登录"
             title="退出登录"
             onClick={logout}
           >
             <LogOut className="h-4 w-4" />
-            <span className="hidden text-xs sm:inline">退出</span>
+            <span className="hidden text-sm xl:inline">退出</span>
           </Button>
         </div>
       </div>

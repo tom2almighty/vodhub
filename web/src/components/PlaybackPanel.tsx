@@ -26,6 +26,7 @@ interface PlaybackPanelProps {
   currentId: string;
   availableSources: SourceLike[];
   onSourceChange: (source: string, id: string, title: string) => Promise<void>;
+  enrichingSources?: boolean;
   className?: string;
 }
 
@@ -39,6 +40,7 @@ export function PlaybackPanel({
   currentId,
   availableSources,
   onSourceChange,
+  enrichingSources = false,
   className,
 }: PlaybackPanelProps) {
   const { openSearch } = useSearchDialog();
@@ -100,7 +102,7 @@ export function PlaybackPanel({
     >
       <Tabs defaultValue="episodes" className="flex h-full min-h-0 flex-col">
         <div className="shrink-0 border-b border-border p-2">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className="grid w-full grid-cols-2 p-1 group-data-horizontal/tabs:h-9">
             <TabsTrigger value="episodes">
               选集{totalEpisodes > 0 && ` (${totalEpisodes})`}
             </TabsTrigger>
@@ -176,6 +178,12 @@ export function PlaybackPanel({
         </TabsContent>
 
         <TabsContent value="sources" className="m-0 flex min-h-0 flex-1 flex-col overflow-hidden">
+          {enrichingSources && (
+            <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+              <Spinner className="size-3" />
+              <span>正在后台匹配更多线路...</span>
+            </div>
+          )}
           <ScrollArea className="min-h-0 flex-1">
             {availableSources.length > 0 ? (
               <div className="grid grid-cols-2 gap-1.5 p-3 sm:grid-cols-3 lg:grid-cols-2">
@@ -207,7 +215,7 @@ export function PlaybackPanel({
               <div className="py-10 text-center text-sm text-muted-foreground">无其他可用源</div>
             )}
 
-            {availableSources.length <= 1 && title.trim() && (
+            {title.trim() && (
               <div className="px-3 pb-3">
                 <Button
                   type="button"

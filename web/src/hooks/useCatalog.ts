@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo } from 'react';
 import { fetchCMSCatalogItems, fetchCMSCatalogSources } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
-import type { DiscoverKind } from '@/lib/types';
+import type { CatalogKind } from '@/lib/types';
 import { useSourcePrefs } from './useSources';
 
 const FIVE_MINUTES = 5 * 60 * 1000;
@@ -15,7 +15,7 @@ export function useSourcePrefsKey(): string {
   }, [overrides]);
 }
 
-export function useCMSCatalogSources(kind: DiscoverKind, enabled = true) {
+export function useCMSCatalogSources(kind: CatalogKind, enabled = true) {
   const prefsKey = useSourcePrefsKey();
   return useQuery({
     queryKey: queryKeys.cmsCatalogSources(kind, prefsKey),
@@ -25,7 +25,7 @@ export function useCMSCatalogSources(kind: DiscoverKind, enabled = true) {
   });
 }
 
-export function useRefreshCMSCatalog(kind: DiscoverKind) {
+export function useRefreshCMSCatalog(kind: CatalogKind) {
   const queryClient = useQueryClient();
   const prefsKey = useSourcePrefsKey();
   return useMutation({

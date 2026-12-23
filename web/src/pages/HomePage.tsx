@@ -119,7 +119,7 @@ function ShortDramaHomeSection() {
   const fallbackCategory = firstSource
     ? firstSource.isDedicated
       ? ''
-      : firstSource.categories[0]?.id || ''
+      : firstSource.groups?.[0]?.categories?.[0]?.id || firstSource.categories?.[0]?.id || ''
     : '';
 
   const cmsItemsQuery = useCMSCatalogItems({
@@ -135,7 +135,7 @@ function ShortDramaHomeSection() {
     (needFallback &&
       (cmsSourcesQuery.isLoading || (Boolean(firstSource) && cmsItemsQuery.isLoading)));
 
-  const moreHref = usingCMS ? '/browse/short?mode=cms' : '/browse/short';
+  const moreHref = usingCMS ? '/library' : '/browse/short';
 
   return (
     <section>

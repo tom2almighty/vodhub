@@ -25,6 +25,7 @@ import { queryClient } from '@/lib/query';
 
 const HomePage = lazy(() => import('@/pages/HomePage'));
 const ChannelPage = lazy(() => import('@/pages/ChannelPage'));
+const LibraryPage = lazy(() => import('@/pages/LibraryPage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const PlayPage = lazy(() => import('@/pages/PlayPage'));
 const SourcesPage = lazy(() => import('@/pages/SourcesPage'));
@@ -106,6 +107,7 @@ function AnimatedRoutes() {
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/browse/:kind" element={<ChannelPage />} />
+          <Route path="/library" element={<LibraryPage />} />
           <Route path="/douban" element={<LegacyDoubanRedirect />} />
           <Route path="/search" element={<LegacySearchRedirect />} />
           <Route path="/history" element={<LegacyHistoryRedirect />} />

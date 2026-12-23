@@ -87,7 +87,7 @@ func (s *Server) handleShortDramaList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCMSCatalogSources(w http.ResponseWriter, r *http.Request) {
 	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
 	if kind == "" {
-		kind = "movie"
+		kind = "all"
 	}
 	if !cms.IsValidCatalogKind(kind) {
 		writeError(w, http.StatusBadRequest, "INVALID_KIND", "无效的频道类型")

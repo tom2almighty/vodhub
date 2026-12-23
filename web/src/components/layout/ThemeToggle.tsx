@@ -33,12 +33,12 @@ export function ThemeToggle() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
+            className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
             aria-label="切换主题"
             title="切换主题"
           >
             <ActiveIcon className="h-4 w-4 transition-all" />
-            <span className="hidden text-xs sm:inline">{activeLabel}</span>
+            <span className="hidden text-sm xl:inline">{activeLabel}</span>
           </Button>
         }
       />

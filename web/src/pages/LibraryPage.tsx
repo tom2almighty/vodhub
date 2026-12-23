@@ -1,6 +1,7 @@
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { ArrowUpRight, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
 import { PosterCard } from '@/components/media/PosterCard';
 import { PosterGrid } from '@/components/media/PosterGrid';
@@ -8,42 +9,65 @@ import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
-import { useCMSCatalogItems, useCMSCatalogSources } from '@/hooks/useCatalog';
-import type { DiscoverKind, SearchResult } from '@/lib/types';
+import { useCMSCatalogItems, useCMSCatalogSources, useRefreshCMSCatalog } from '@/hooks/useCatalog';
+import type { SearchResult } from '@/lib/types';
 
-const KIND_LABELS: Record<DiscoverKind, string> = {
-  movie: '电影',
-  tv: '剧集',
-  show: '综艺',
-  short: '短剧',
-};
+const COLLAPSE_THRESHOLD = 10;
 
-export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
+export default function LibraryPage() {
   const { isAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [catsExpanded, setCatsExpanded] = useState(false);
 
-  const label = KIND_LABELS[kind];
-  const isShort = kind === 'short';
-
-  const cmsSourcesQuery = useCMSCatalogSources(kind, true);
+  const cmsSourcesQuery = useCMSCatalogSources('all', true);
+  const refreshCatalog = useRefreshCMSCatalog('all');
   const cmsSources = cmsSourcesQuery.data ?? [];
+
   const rawSourceId = searchParams.get('src') || '';
   const activeSource = cmsSources.find((s) => s.id === rawSourceId) ?? cmsSources[0];
   const activeSourceId = activeSource?.id || '';
 
+  const groups = useMemo(() => {
+    if (!activeSource) return [];
+    if (activeSource.groups?.length) return activeSource.groups;
+    if (activeSource.categories?.length) {
+      return [{ id: 'all', name: '全部', categories: activeSource.categories }];
+    }
+    return [];
+  }, [activeSource]);
+
+  const rawGroupId = searchParams.get('grp') || '';
+  const activeGroup = groups.find((g) => g.id === rawGroupId) ?? groups[0];
+  const activeGroupId = activeGroup?.id || '';
+
+  const groupCategories = useMemo(() => activeGroup?.categories ?? [], [activeGroup]);
   const rawCat = searchParams.get('cat');
   const activeCategory = useMemo(() => {
-    if (!activeSource) return '';
-    if (activeSource.categories.length === 1) {
-      return activeSource.categories[0].id;
+    if (!activeSource || !activeGroup) return '';
+    if (activeSource.isDedicated && (rawCat === null || rawCat === '')) {
+      return '';
     }
-    if (rawCat !== null) {
-      if (rawCat === '' && activeSource.isDedicated) return '';
-      if (activeSource.categories.some((c) => c.id === rawCat)) return rawCat;
+    if (rawCat !== null && groupCategories.some((c) => c.id === rawCat)) {
+      return rawCat;
     }
-    return activeSource.isDedicated ? '' : activeSource.categories[0]?.id || '';
-  }, [activeSource, rawCat]);
+    return groupCategories[0]?.id || '';
+  }, [activeSource, activeGroup, groupCategories, rawCat]);
+
+  const activeCategoryIndex = useMemo(
+    () => groupCategories.findIndex((c) => c.id === activeCategory),
+    [groupCategories, activeCategory],
+  );
+  const showCollapseToggle = groupCategories.length > COLLAPSE_THRESHOLD;
+  const isExpanded = catsExpanded || activeCategoryIndex >= COLLAPSE_THRESHOLD;
+  const visibleCategories = useMemo(
+    () =>
+      showCollapseToggle && !isExpanded
+        ? groupCategories.slice(0, COLLAPSE_THRESHOLD)
+        : groupCategories,
+    [groupCategories, showCollapseToggle, isExpanded],
+  );
 
   const itemsQuery = useCMSCatalogItems({
     source: activeSourceId,
@@ -71,17 +95,26 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
   }, [itemsQuery]);
 
   const selectSource = (sourceId: string) => {
-    setSearchParams({ mode: 'cms', src: sourceId }, { replace: true });
+    setCatsExpanded(false);
+    setSearchParams({ src: sourceId }, { replace: true });
+  };
+
+  const selectGroup = (groupId: string) => {
+    setCatsExpanded(false);
+    setSearchParams({ src: activeSourceId, grp: groupId }, { replace: true });
   };
 
   const selectCategory = (catId: string) => {
-    const next: Record<string, string> = { mode: 'cms', src: activeSourceId };
+    const next: Record<string, string> = { src: activeSourceId };
+    if (activeGroupId) next.grp = activeGroupId;
     if (catId) next.cat = catId;
     setSearchParams(next, { replace: true });
   };
 
   return (
-    <div className="space-y-5">
+    <div className="app-page space-y-5">
+      <h1 className="sr-only">站内片库</h1>
+
       {cmsSourcesQuery.isLoading ? (
         <div className="space-y-4">
           <div className="flex gap-2">
@@ -98,7 +131,7 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
       ) : cmsSourcesQuery.isError ? (
         <Empty className="border border-border bg-card py-14">
           <EmptyHeader>
-            <EmptyTitle>探测站内{label}源失败</EmptyTitle>
+            <EmptyTitle>探测站内片库源失败</EmptyTitle>
             <EmptyDescription>
               <Button
                 type="button"
@@ -116,12 +149,10 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
       ) : cmsSources.length === 0 ? (
         <Empty className="border border-border bg-card py-14">
           <EmptyHeader>
-            <EmptyTitle>未发现包含{label}分类的启用源</EmptyTitle>
+            <EmptyTitle>未发现可用的站内片库源</EmptyTitle>
             <EmptyDescription>
               <span className="block">
-                {isShort
-                  ? '请在视频源管理中启用包含「短剧」栏目的采集站或垂直短剧源。'
-                  : `请在视频源管理中启用包含「${label}」栏目的采集站，或尝试刷新分类。`}
+                请在视频源管理中启用支持分类列表（?ac=list）的采集站，或尝试刷新分类。
               </span>
               {isAdmin && (
                 <Button
@@ -140,28 +171,76 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
         </Empty>
       ) : (
         <>
-          <div className="space-y-2.5">
-            <FilterRow label="片库">
-              {cmsSources.map((src) => (
-                <FilterButton
-                  key={src.id}
-                  active={src.id === activeSourceId}
-                  onClick={() => selectSource(src.id)}
-                >
-                  {src.name}
-                  {isShort && src.isDedicated ? ' · 专线' : ''}
-                </FilterButton>
-              ))}
-            </FilterRow>
+          <div className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <FilterRow label="片库" className="min-w-0 flex-1">
+                {cmsSources.map((src) => (
+                  <FilterButton
+                    key={src.id}
+                    active={src.id === activeSourceId}
+                    onClick={() => selectSource(src.id)}
+                  >
+                    {src.name}
+                    {src.isDedicated ? ' · 短剧' : ''}
+                  </FilterButton>
+                ))}
+              </FilterRow>
 
-            {activeSource && activeSource.categories.length > 1 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="default"
+                disabled={refreshCatalog.isPending}
+                onClick={() =>
+                  refreshCatalog.mutate(undefined, {
+                    onSuccess: () => toast.success('已刷新分类缓存'),
+                    onError: (err) =>
+                      toast.error(err instanceof Error ? err.message : '刷新分类失败'),
+                  })
+                }
+                className="h-9 shrink-0 self-start gap-1.5 px-3 text-sm"
+              >
+                <RefreshCw
+                  className={refreshCatalog.isPending ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
+                />
+                刷新分类
+              </Button>
+            </div>
+
+            {groups.length > 1 && (
+              <div className="border-b border-border">
+                <Tabs
+                  value={activeGroupId}
+                  onValueChange={(v) => {
+                    if (typeof v === 'string' && v) selectGroup(v);
+                  }}
+                >
+                  <TabsList
+                    variant="line"
+                    className="w-full justify-start gap-1 overflow-x-auto scrollbar-hide group-data-horizontal/tabs:h-11"
+                  >
+                    {groups.map((grp) => (
+                      <TabsTrigger
+                        key={grp.id}
+                        value={grp.id}
+                        className="flex-none px-4 text-base font-semibold"
+                      >
+                        {grp.name}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+            )}
+
+            {activeSource && (groupCategories.length > 1 || activeSource.isDedicated) && (
               <FilterRow label="分类">
                 {activeSource.isDedicated && (
                   <FilterButton active={activeCategory === ''} onClick={() => selectCategory('')}>
                     全部
                   </FilterButton>
                 )}
-                {activeSource.categories.map((cat) => (
+                {visibleCategories.map((cat) => (
                   <FilterButton
                     key={cat.id}
                     active={activeCategory === cat.id}
@@ -170,6 +249,25 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
                     {cat.name}
                   </FilterButton>
                 ))}
+                {showCollapseToggle && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="default"
+                    onClick={() => setCatsExpanded((prev) => !prev)}
+                    className="h-8 gap-1 px-2.5 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    {isExpanded ? (
+                      <>
+                        收起 <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        展开全部 ({groupCategories.length}) <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </Button>
+                )}
               </FilterRow>
             )}
           </div>
@@ -183,7 +281,7 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
           ) : itemsQuery.isError ? (
             <Empty className="border border-border bg-card py-14">
               <EmptyHeader>
-                <EmptyTitle>获取站内{label}列表失败</EmptyTitle>
+                <EmptyTitle>获取站内片库列表失败</EmptyTitle>
                 <EmptyDescription>
                   <Button
                     type="button"
@@ -201,7 +299,7 @@ export function CMSCatalogPanel({ kind }: { kind: DiscoverKind }) {
           ) : items.length === 0 ? (
             <Empty className="border border-border bg-card py-14">
               <EmptyHeader>
-                <EmptyTitle>该分类暂无{label}</EmptyTitle>
+                <EmptyTitle>该分类暂无内容</EmptyTitle>
               </EmptyHeader>
             </Empty>
           ) : (

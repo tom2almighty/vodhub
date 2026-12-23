@@ -175,7 +175,7 @@
 @utility app-container {
   margin-inline: auto;
   width: 100%;
-  max-width: 100rem;
+  max-width: 82rem;
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
 }
@@ -195,13 +195,13 @@
 @utility app-page {
   margin-inline: auto;
   width: 100%;
-  max-width: 100rem;
+  max-width: 82rem;
   /* iPhone Duo's safe-area insets are asymmetric (a reserved region sits on one
      side), so every edge is handled on its own — never a symmetric shorthand.
      All of these resolve to 0 on devices without insets. */
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
-  padding-top: calc(4.5rem + env(safe-area-inset-top));
+  padding-top: calc(5rem + env(safe-area-inset-top));
   /* Extra bottom space on mobile clears the floating BottomTabBar + safe area. */
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
@@ -213,7 +213,7 @@
 }
 @media (min-width: 768px) {
   .app-page {
-    padding-top: calc(4.75rem + env(safe-area-inset-top));
+    padding-top: calc(5.25rem + env(safe-area-inset-top));
     padding-bottom: 3rem;
   }
 }
@@ -271,6 +271,12 @@
       transform: translateY(6px);
     }
   }
+}
+
+/* Hide theater toggle inside native browser fullscreen */
+.media-skin:fullscreen [data-vodhub-theater],
+.media-skin:-webkit-full-screen [data-vodhub-theater] {
+  display: none;
 }
 
 /* Reduce motion respected globally */

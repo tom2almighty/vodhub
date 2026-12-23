@@ -2,9 +2,9 @@ import { authFetch } from './auth';
 import { getExcludedSourceIds, getIncludedSourceIds } from './sourcePrefs';
 import type {
   AdminSourcesPayload,
+  CatalogKind,
   CMSCatalogPage,
   CMSCatalogSource,
-  DiscoverKind,
   DoubanCategories,
   DoubanCategoryResult,
   DoubanKind,
@@ -397,7 +397,7 @@ export async function fetchCMSShortDramaItems(
 // ===== unified CMS catalog (movie / tv / show / short) =====
 
 export async function fetchCMSCatalogSources(
-  kind: DiscoverKind,
+  kind: CatalogKind,
   options?: { refresh?: boolean; signal?: AbortSignal },
 ): Promise<CMSCatalogSource[]> {
   const search = new URLSearchParams({ kind });

@@ -1,15 +1,4 @@
-import {
-  AlertCircle,
-  ArrowLeft,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Maximize2,
-  Minimize2,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { AlertCircle, ArrowLeft, ChevronDown, ChevronUp, RefreshCw, Search } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -18,7 +7,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useSearchDialog } from '@/hooks/useSearchDialog';
-import { fetchSourceDetail } from '@/lib/api';
+import { useSources } from '@/hooks/useSources';
+import { fetchSourceDetail, searchStream } from '@/lib/api';
+import { buildSourceRankMap, isSameTitleMatch } from '@/lib/search';
 import { getAllPlayRecords, savePlayRecord } from '@/lib/storage';
 import type { PlaySessionResponse, SearchResult } from '@/lib/types';
 import { cn, generateStorageKey, stripDescriptionHtml } from '@/lib/utils';
@@ -31,6 +22,7 @@ const SESSION_KEY = 'vodhub_play_session';
 const THEATER_KEY = 'vodhub_theater_mode';
 const PROGRESS_SAVE_INTERVAL_MS = 5000;
 const PROGRESS_RESUME_THRESHOLD_S = 5;
+const FOUR_DIGIT_YEAR_RE = /^\d{4}$/;
 
 interface SnapshotState {
   source: string;
@@ -38,6 +30,12 @@ interface SnapshotState {
   index: number;
   time: number;
   total: number;
+}
+
+interface EnrichSeed {
+  key: string;
+  title: string;
+  year: string;
 }
 
 function readTheaterPref(): boolean {
@@ -59,6 +57,7 @@ function PlayerLoading() {
 export default function PlayPage() {
   const location = useLocation();
   const { openSearch } = useSearchDialog();
+  const sourcesQuery = useSources();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<SearchResult | null>(null);
@@ -69,6 +68,8 @@ export default function PlayPage() {
   const [currentId, setCurrentId] = useState('');
   const [episodeIndex, setEpisodeIndex] = useState(0);
   const [availableSources, setAvailableSources] = useState<SearchResult[]>([]);
+  const [enrichSeed, setEnrichSeed] = useState<EnrichSeed | null>(null);
+  const [enrichingSources, setEnrichingSources] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [playError, setPlayError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -83,6 +84,11 @@ export default function PlayPage() {
   const switchSeqRef = useRef(0);
   const switchAbortRef = useRef<AbortController | null>(null);
   const storageWarnedRef = useRef(false);
+  const sourceRanksRef = useRef(buildSourceRankMap(sourcesQuery.data ?? []));
+
+  useEffect(() => {
+    sourceRanksRef.current = buildSourceRankMap(sourcesQuery.data ?? []);
+  }, [sourcesQuery.data]);
 
   useEffect(() => {
     metaRef.current = { title, year, detail };
@@ -144,7 +150,6 @@ export default function PlayPage() {
     }
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: location.key intentionally triggers reload when navigating to /play again
   useEffect(() => {
     persistProgress(true);
     switchAbortRef.current?.abort();
@@ -174,6 +179,17 @@ export default function PlayPage() {
       setDetail(d);
       setCover(d?.poster || '');
 
+      const seedTitle = (session.title || '').trim();
+      if ((session.available_sources?.length ?? 0) <= 1 && seedTitle) {
+        setEnrichSeed({
+          key: `${location.key}:${session.current_source}:${session.current_id}`,
+          title: seedTitle,
+          year: d?.year || session.year || '',
+        });
+      } else {
+        setEnrichSeed(null);
+      }
+
       const records = getAllPlayRecords();
       const saved = records[generateStorageKey(session.current_source, session.current_id)];
       setEpisodeIndex(saved?.index ?? 0);
@@ -181,9 +197,75 @@ export default function PlayPage() {
       setLoading(false);
     } catch {
       setError('会话数据损坏');
+      setEnrichSeed(null);
       setLoading(false);
     }
   }, [location.key, persistProgress]);
+
+  useEffect(() => {
+    if (!enrichSeed) {
+      setEnrichingSources(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const expectedYear = FOUR_DIGIT_YEAR_RE.test(enrichSeed.year) ? enrichSeed.year : '';
+    setEnrichingSources(true);
+
+    void searchStream(
+      enrichSeed.title,
+      {
+        onStart: () => undefined,
+        onResult: (items) => {
+          if (controller.signal.aborted || !items.length) return;
+          const matched = items.filter((item) => {
+            if (!item.source || !item.id) return false;
+            if (!isSameTitleMatch(item.title, enrichSeed.title)) return false;
+            if (expectedYear && item.year && FOUR_DIGIT_YEAR_RE.test(item.year)) {
+              return item.year === expectedYear;
+            }
+            return true;
+          });
+          if (!matched.length) return;
+
+          setAvailableSources((prev) => {
+            const seen = new Set(prev.map((s) => `${s.source}+${s.id}`));
+            const added: SearchResult[] = [];
+            for (const cand of matched) {
+              const key = `${cand.source}+${cand.id}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              added.push(cand);
+            }
+            if (!added.length) return prev;
+
+            const ranks = sourceRanksRef.current;
+            const head = prev.slice(0, 1);
+            const rest = [...prev.slice(1), ...added];
+            if (ranks.size > 0 && rest.length > 1) {
+              rest.sort((a, b) => {
+                const ra = ranks.get(a.source) ?? { weight: 0, order: Number.MAX_SAFE_INTEGER };
+                const rb = ranks.get(b.source) ?? { weight: 0, order: Number.MAX_SAFE_INTEGER };
+                return rb.weight - ra.weight || ra.order - rb.order;
+              });
+            }
+            return [...head, ...rest];
+          });
+        },
+        onProgress: () => undefined,
+        onComplete: () => {
+          if (!controller.signal.aborted) setEnrichingSources(false);
+        },
+      },
+      controller.signal,
+    ).catch(() => {
+      if (!controller.signal.aborted) setEnrichingSources(false);
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [enrichSeed]);
 
   useEffect(() => {
     snapshotRef.current = {
@@ -346,67 +428,17 @@ export default function PlayPage() {
   const playerKey = `${currentSource}+${currentId}+${episodeIndex}+${reloadNonce}`;
   const hasPrev = episodeIndex > 0;
   const hasNext = episodeIndex < totalEpisodes - 1;
+  const effectiveTheaterMode = theaterMode && !isPortrait;
 
   const mediaBar = (
     <div className="rounded-lg border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight md:text-xl">{title}</h1>
-          {currentEpisodeTitle && (
-            <p className="mt-1 text-xs text-muted-foreground md:text-sm">
-              正在播放 · {currentEpisodeTitle}
-            </p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {totalEpisodes > 1 && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!hasPrev}
-                onClick={() => handleEpisodeChange(episodeIndex)}
-                className="h-8 gap-1 px-2.5 text-xs"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                上一集
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!hasNext}
-                onClick={() => handleEpisodeChange(episodeIndex + 2)}
-                className="h-8 gap-1 px-2.5 text-xs"
-              >
-                下一集
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          )}
-          <Button
-            type="button"
-            variant={theaterMode ? 'secondary' : 'outline'}
-            size="sm"
-            onClick={toggleTheaterMode}
-            className="hidden h-8 gap-1 px-2.5 text-xs lg:inline-flex"
-            aria-pressed={theaterMode}
-          >
-            {theaterMode ? (
-              <>
-                <Minimize2 className="h-3.5 w-3.5" />
-                退出宽屏
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5" />
-                宽屏
-              </>
-            )}
-          </Button>
-        </div>
+      <div className="min-w-0">
+        <h1 className="truncate text-lg font-semibold tracking-tight md:text-xl">{title}</h1>
+        {currentEpisodeTitle && (
+          <p className="mt-1 text-xs text-muted-foreground md:text-sm">
+            正在播放 · {currentEpisodeTitle}
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -463,10 +495,11 @@ export default function PlayPage() {
     <div
       className={cn(
         'relative mx-auto w-full overflow-hidden rounded-lg border border-border bg-foreground shadow-lg dark:bg-background',
-        isPortrait ? 'aspect-[9/14] max-h-[72svh]' : 'aspect-video',
-        theaterMode
-          ? 'lg:aspect-auto lg:h-[calc(100svh-9rem)] lg:min-h-[540px] lg:max-h-[900px]'
-          : 'lg:aspect-auto lg:h-[calc(100svh-10.5rem)] lg:min-h-[500px] lg:max-h-[820px]',
+        isPortrait
+          ? 'aspect-[9/14] max-h-[72svh]'
+          : effectiveTheaterMode
+            ? 'aspect-video max-h-[80svh]'
+            : 'aspect-video max-h-[76svh]',
       )}
     >
       <div className="absolute inset-0 bg-foreground dark:bg-background">
@@ -478,6 +511,14 @@ export default function PlayPage() {
               poster={cover}
               startTime={startTime}
               title={title}
+              showEpisodeControls={totalEpisodes > 1}
+              hasPrevEpisode={hasPrev}
+              hasNextEpisode={hasNext}
+              onPrevEpisode={() => handleEpisodeChange(episodeIndex)}
+              onNextEpisode={() => handleEpisodeChange(episodeIndex + 2)}
+              showTheaterToggle={!isPortrait}
+              theaterMode={effectiveTheaterMode}
+              onToggleTheater={toggleTheaterMode}
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
               onCanPlay={handleCanPlay}
@@ -538,32 +579,19 @@ export default function PlayPage() {
   );
 
   return (
-    <div className="app-container pt-[calc(4.25rem+env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
-      {theaterMode ? (
-        <div className="space-y-4">
+    <div className="app-container pt-[calc(5rem+env(safe-area-inset-top))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8">
+      <div
+        className={cn('grid gap-4', !effectiveTheaterMode && 'lg:grid-cols-[minmax(0,1fr)_312px]')}
+      >
+        <div className="min-w-0 space-y-4">
           {playerBox}
           {mediaBar}
-          <PlaybackPanel
-            title={title}
-            totalEpisodes={totalEpisodes}
-            episodesTitles={detail?.episodes_titles || []}
-            episodeValue={episodeIndex + 1}
-            onEpisodeChange={handleEpisodeChange}
-            currentSource={currentSource}
-            currentId={currentId}
-            availableSources={availableSources}
-            onSourceChange={handleSourceChange}
-            className="max-h-96"
-          />
         </div>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_336px] lg:items-start">
-          <div className="min-w-0 space-y-4">
-            {playerBox}
-            {mediaBar}
-          </div>
 
-          <aside className="flex min-h-0 flex-col lg:sticky lg:top-16 lg:h-[calc(100svh-10.5rem)] lg:min-h-[500px] lg:max-h-[820px]">
+        <aside className="relative min-h-0">
+          <div
+            className={cn(effectiveTheaterMode ? 'h-96' : 'h-96 lg:absolute lg:inset-0 lg:h-auto')}
+          >
             <PlaybackPanel
               title={title}
               totalEpisodes={totalEpisodes}
@@ -574,10 +602,11 @@ export default function PlayPage() {
               currentId={currentId}
               availableSources={availableSources}
               onSourceChange={handleSourceChange}
+              enrichingSources={enrichingSources}
             />
-          </aside>
-        </div>
-      )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
