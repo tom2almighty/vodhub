@@ -17,7 +17,7 @@ vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built
 | `go test ./...` | Run Go unit tests |
 | `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/vodhub ./cmd/vodhub` | Build single self-contained binary (embeds `web/dist`) |
 
-### Frontend (`web/`, pnpm pinned to `12.9.1`)
+### Frontend (`web/`, pnpm 12+)
 
 | Command | Purpose |
 | --- | --- |
@@ -32,7 +32,7 @@ vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built
 - `internal/config/` — environment and optional `.env` loader.
 - `internal/auth/` — HMAC-SHA256 tokens, dual-role password auth (`ADMIN_PASSWORD` → `admin`, optional `ACCESS_PASSWORD` → `viewer`), IP login rate limiter.
 - `internal/store/` — thread-safe atomic JSON persistence (`DATA_DIR/sources.json`), versioned `vodhub` v1 schema with automatic legacy migration, external source parser (`vodhub` v1 / ordered `api_site` / generic array / Base58), subscription management, and merge strategies.
-- `internal/cms/` — native Go MacCMS client (concurrent streaming search, relevance scoring/filtering, `vod_play_url` parsing, persistent `DATA_DIR/catalog-cache.json` + cached `?ac=list` / `?ac=videolist` catalog discovery for `movie`/`tv`/`show`/`short`, per-source optional `UPSTREAM_PROXY` for API metadata only, and real/fake-search probing).
+- `internal/cms/` — native Go MacCMS client (concurrent streaming search, relevance scoring/filtering, `vod_play_url` parsing, persistent `DATA_DIR/catalog-cache.json` + cached `?ac=list` / `?ac=videolist` two-level catalog grouping for `all`/`movie`/`tv`/`show`/`short`, per-source optional `UPSTREAM_PROXY` for API metadata only, and real/fake-search probing).
 - `internal/douban/` — Douban recommendations & category proxy with bounded singleflight TTL cache.
 - `internal/shortdrama/` — Hongguo public short-drama ranking & category discovery parser (`_ROUTER_DATA` / `mergeLoaderData` / SSR `<article>` fallback) with bounded singleflight TTL cache, optional proxy fallback, and cover URL normalization.
 - `internal/proxy/` — image proxy with host allowlist, DNS-resolved private/loopback/metadata IP blocking, redirect re-validation, and 8 MB body cap.

@@ -1,5 +1,5 @@
 FROM node:22-alpine AS web-builder
-RUN corepack enable && corepack prepare pnpm@12.9.1 --activate
+RUN npm install -g pnpm@12
 WORKDIR /app/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
