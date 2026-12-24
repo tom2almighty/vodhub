@@ -20,7 +20,7 @@ var base58Index = func() [128]int {
 	for i := range tbl {
 		tbl[i] = -1
 	}
-	for i := 0; i < len(base58Alphabet); i++ {
+	for i := range len(base58Alphabet) {
 		tbl[base58Alphabet[i]] = i
 	}
 	return tbl

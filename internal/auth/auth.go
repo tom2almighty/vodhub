@@ -197,10 +197,7 @@ func (l *rateLimiter) check(key string) (bool, int) {
 	}
 	b.count++
 	if b.count > l.limit {
-		retryAfter := int(time.Until(b.resetAt).Seconds()) + 1
-		if retryAfter < 1 {
-			retryAfter = 1
-		}
+		retryAfter := max(int(time.Until(b.resetAt).Seconds())+1, 1)
 		return false, retryAfter
 	}
 	return true, 0
