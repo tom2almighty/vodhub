@@ -216,17 +216,36 @@ export interface SiteConfig {
   announcementTitle: string;
 }
 
-export type PlaylistGroup = 'rank' | 'director';
 export type PlaylistSourceType = 'collection' | 'celebrity';
+export type PlaylistSort = 'vote' | 'time' | 'rating';
 
 export interface PlaylistConfig {
   id: string;
   name: string;
-  group: PlaylistGroup;
   sourceType: PlaylistSourceType;
   targetId: string;
+  cover?: string;
+  resolvedCover?: string;
+  total?: number;
   roleFilter?: string;
   description?: string;
+}
+
+export interface PlaylistItemsResult {
+  playlist?: PlaylistConfig;
+  items: RecommendationItem[];
+  total: number;
+  hasMore: boolean;
+  nextStart: number;
+}
+
+export interface PlaylistSearchHit {
+  id: string;
+  title: string;
+  subtitle?: string;
+  cover?: string;
+  sourceType: PlaylistSourceType;
+  targetId: string;
 }
 
 export interface AdminSettings {

@@ -1,99 +1,56 @@
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { FilterButton, FilterRow } from '@/components/discover/FilterBar';
-import { PosterCard } from '@/components/media/PosterCard';
-import { PosterGrid } from '@/components/media/PosterGrid';
+import { Link } from 'react-router-dom';
+import { PosterImage } from '@/components/media/PosterImage';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
-import { usePlaylistItems, usePlaylists } from '@/hooks/usePlaylists';
-import type { PlaylistGroup, RecommendationItem } from '@/lib/types';
-
-const GROUP_LABELS: Record<PlaylistGroup, string> = {
-  rank: '豆瓣榜单',
-  director: '导演片单',
-};
+import { usePlaylists } from '@/hooks/usePlaylists';
 
 export default function PlaylistsPage() {
   const { isAdmin } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-
   const playlistsQuery = usePlaylists(true);
-  const allPlaylists = playlistsQuery.data ?? [];
-
-  const rankPlaylists = useMemo(
-    () => allPlaylists.filter((p) => p.group === 'rank'),
-    [allPlaylists],
-  );
-  const directorPlaylists = useMemo(
-    () => allPlaylists.filter((p) => p.group === 'director'),
-    [allPlaylists],
-  );
-
-  const rawGroup = searchParams.get('group');
-  const activeGroup: PlaylistGroup = useMemo(() => {
-    if (rawGroup === 'director' && directorPlaylists.length > 0) return 'director';
-    if (rawGroup === 'rank' && rankPlaylists.length > 0) return 'rank';
-    if (rankPlaylists.length > 0) return 'rank';
-    return 'director';
-  }, [rawGroup, rankPlaylists.length, directorPlaylists.length]);
-
-  const groupPlaylists = activeGroup === 'rank' ? rankPlaylists : directorPlaylists;
-  const rawId = searchParams.get('id') || '';
-  const activePlaylist = groupPlaylists.find((p) => p.id === rawId) ?? groupPlaylists[0];
-  const activeId = activePlaylist?.id || '';
-
-  const itemsQuery = usePlaylistItems(activeId, Boolean(activeId));
-  const items = useMemo<RecommendationItem[]>(
-    () => itemsQuery.data?.pages.flatMap((p) => p.items) ?? [],
-    [itemsQuery.data],
-  );
-
-  const loaderRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!loaderRef.current || !itemsQuery.hasNextPage) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && !itemsQuery.isFetchingNextPage) {
-          void itemsQuery.fetchNextPage();
-        }
-      },
-      { rootMargin: '200px' },
-    );
-    observer.observe(loaderRef.current);
-    return () => observer.disconnect();
-  }, [itemsQuery]);
-
-  const selectGroup = (group: PlaylistGroup) => {
-    setSearchParams({ group }, { replace: true });
-  };
-
-  const selectPlaylist = (id: string) => {
-    setSearchParams({ group: activeGroup, id }, { replace: true });
-  };
+  const playlists = playlistsQuery.data ?? [];
 
   return (
     <div className="app-page space-y-5">
-      <h1 className="sr-only">推荐片单</h1>
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight md:text-2xl">推荐片单</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          豆瓣官方榜单、专题合集与导演作品集，点击进入浏览全部作品。
+        </p>
+      </div>
 
       {playlistsQuery.isLoading ? (
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-8 w-24 rounded-md" />
-            ))}
-          </div>
-          <PosterGrid>
-            {Array.from({ length: 12 }).map((_, i) => (
-              <Skeleton key={i} className="aspect-2/3" />
-            ))}
-          </PosterGrid>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="space-y-2.5">
+              <Skeleton className="aspect-2/3 rounded-lg" />
+              <Skeleton className="h-4 w-3/4" />
+            </div>
+          ))}
         </div>
-      ) : allPlaylists.length === 0 ? (
+      ) : playlistsQuery.isError ? (
+        <Empty className="border border-border bg-card py-14">
+          <EmptyHeader>
+            <EmptyTitle>推荐片单加载失败</EmptyTitle>
+            <EmptyDescription>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3 gap-1"
+                onClick={() => void playlistsQuery.refetch()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                重试
+              </Button>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : playlists.length === 0 ? (
         <Empty className="border border-border bg-card py-14">
           <EmptyHeader>
             <EmptyTitle>暂未配置推荐片单</EmptyTitle>
@@ -116,126 +73,46 @@ export default function PlaylistsPage() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <>
-          <div className="space-y-4">
-            <div className="border-b border-border">
-              <Tabs
-                value={activeGroup}
-                onValueChange={(v) => {
-                  if (v === 'rank' || v === 'director') selectGroup(v);
-                }}
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {playlists.map((pl, i) => {
+            const cover = pl.cover || pl.resolvedCover || '';
+            return (
+              <Link
+                key={pl.id}
+                to={`/playlists/${encodeURIComponent(pl.id)}`}
+                className="group animate-fade-in-up rounded-lg focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                style={{ animationDelay: `${Math.min(i, 12) * 20}ms` }}
               >
-                <TabsList
-                  variant="line"
-                  className="w-full justify-start gap-1 overflow-x-auto scrollbar-hide group-data-horizontal/tabs:h-11"
-                >
-                  {rankPlaylists.length > 0 && (
-                    <TabsTrigger value="rank" className="flex-none px-4 text-base font-semibold">
-                      {GROUP_LABELS.rank}
-                    </TabsTrigger>
-                  )}
-                  {directorPlaylists.length > 0 && (
-                    <TabsTrigger
-                      value="director"
-                      className="flex-none px-4 text-base font-semibold"
+                <Card className="relative aspect-2/3 overflow-hidden rounded-lg border border-border bg-muted shadow-sm transition-colors duration-200 group-hover:border-foreground/25">
+                  <PosterImage src={cover} alt={pl.name} />
+                  <Badge
+                    variant="secondary"
+                    className="absolute left-2 top-2 h-5 bg-foreground/60 px-1.5 text-xs text-background backdrop-blur-sm hover:bg-foreground/60 dark:bg-background/60 dark:text-foreground"
+                  >
+                    {pl.sourceType === 'collection' ? '榜单' : '影人'}
+                  </Badge>
+                  {pl.total && pl.total > 0 ? (
+                    <Badge
+                      variant="secondary"
+                      className="absolute right-2 top-2 h-5 bg-foreground/60 px-1.5 text-xs tabular-nums text-background backdrop-blur-sm hover:bg-foreground/60 dark:bg-background/60 dark:text-foreground"
                     >
-                      {GROUP_LABELS.director}
-                    </TabsTrigger>
-                  )}
-                </TabsList>
-              </Tabs>
-            </div>
-
-            {groupPlaylists.length > 0 && (
-              <FilterRow label="片单">
-                {groupPlaylists.map((pl) => (
-                  <FilterButton
-                    key={pl.id}
-                    active={pl.id === activeId}
-                    onClick={() => selectPlaylist(pl.id)}
-                  >
+                      {pl.total} 部
+                    </Badge>
+                  ) : null}
+                </Card>
+                <div className="mt-2.5 space-y-1">
+                  <h2 className="line-clamp-2 text-sm font-medium leading-snug transition-colors group-hover:text-primary">
                     {pl.name}
-                  </FilterButton>
-                ))}
-              </FilterRow>
-            )}
-
-            {activePlaylist?.description && (
-              <p className="text-sm text-muted-foreground">{activePlaylist.description}</p>
-            )}
-          </div>
-
-          {itemsQuery.isLoading ? (
-            <PosterGrid>
-              {Array.from({ length: 12 }).map((_, i) => (
-                <Skeleton key={i} className="aspect-2/3" />
-              ))}
-            </PosterGrid>
-          ) : itemsQuery.isError ? (
-            <Empty className="border border-border bg-card py-14">
-              <EmptyHeader>
-                <EmptyTitle>片单加载失败</EmptyTitle>
-                <EmptyDescription>
-                  <span className="block">
-                    {itemsQuery.error instanceof Error
-                      ? itemsQuery.error.message
-                      : '上游接口暂不可用'}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-3 gap-1"
-                    onClick={() => void itemsQuery.refetch()}
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    重试
-                  </Button>
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : items.length === 0 ? (
-            <Empty className="border border-border bg-card py-14">
-              <EmptyHeader>
-                <EmptyTitle>该片单暂无内容</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <PosterGrid>
-              {items.map((item, i) => (
-                <div
-                  key={`${activeId}:${item.id}-${i}`}
-                  className="animate-fade-in-up"
-                  style={{ animationDelay: `${Math.min(i % 18, 12) * 20}ms` }}
-                >
-                  <PosterCard
-                    variant="douban"
-                    title={item.title}
-                    poster={item.poster}
-                    year={item.year}
-                    rating={item.rating}
-                    rank={item.rank}
-                    doubanId={Number(item.id)}
-                    doubanType="movie"
-                  />
+                  </h2>
+                  {pl.description && (
+                    <p className="truncate text-xs text-muted-foreground">{pl.description}</p>
+                  )}
                 </div>
-              ))}
-            </PosterGrid>
-          )}
-        </>
+              </Link>
+            );
+          })}
+        </div>
       )}
-
-      <div ref={loaderRef} className="py-10 text-center">
-        {itemsQuery.isFetchingNextPage && (
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner className="size-3" />
-            加载中
-          </span>
-        )}
-        {!itemsQuery.hasNextPage && items.length > 0 && (
-          <span className="text-sm text-muted-foreground">— 已加载完毕 —</span>
-        )}
-      </div>
     </div>
   );
 }

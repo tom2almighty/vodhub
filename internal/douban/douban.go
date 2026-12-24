@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 const (
 	defaultBaseURL  = "https://m.douban.com"
 	fetchTimeout    = 10 * time.Second
+	metaWindow      = 4 * time.Second
 	cacheTTL        = 7 * 24 * time.Hour
 	maxCacheSize    = 200
 	defaultLimit    = 18
@@ -48,14 +50,33 @@ type HomeRecommendations struct {
 }
 
 type CategoryResult struct {
-	Items []RecommendationItem `json:"items"`
-	Total int                  `json:"total"`
+	Items     []RecommendationItem `json:"items"`
+	Total     int                  `json:"total"`
+	HasMore   bool                 `json:"hasMore"`
+	NextStart int                  `json:"nextStart,omitempty"`
 }
 
 type Categories struct {
 	Movie []string `json:"movie"`
 	TV    []string `json:"tv"`
 	Show  []string `json:"show"`
+}
+
+// PlaylistSummary enriches PlaylistConfig with resolved cover artwork and item count.
+type PlaylistSummary struct {
+	store.PlaylistConfig
+	ResolvedCover string `json:"resolvedCover,omitempty"`
+	Total         int    `json:"total,omitempty"`
+}
+
+// PlaylistSearchHit represents a Douban official subject_collection returned by mobile search.
+type PlaylistSearchHit struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle,omitempty"`
+	Cover      string `json:"cover,omitempty"`
+	SourceType string `json:"sourceType"`
+	TargetID   string `json:"targetId"`
 }
 
 type hotSpec struct {
@@ -104,20 +125,39 @@ type inflightCall struct {
 	err  error
 }
 
+type playlistMeta struct {
+	cover string
+	total int
+}
+
+type metaCacheEntry struct {
+	val       playlistMeta
+	expiresAt time.Time
+}
+
+type metaInflightCall struct {
+	done chan struct{}
+	val  playlistMeta
+}
+
 type Service struct {
-	baseURL  string
-	client   *http.Client
-	mu       sync.Mutex
-	cache    map[string]cacheEntry
-	inflight map[string]*inflightCall
+	baseURL      string
+	client       *http.Client
+	mu           sync.Mutex
+	cache        map[string]cacheEntry
+	inflight     map[string]*inflightCall
+	metaCache    map[string]metaCacheEntry
+	metaInflight map[string]*metaInflightCall
 }
 
 func NewService(client *http.Client) *Service {
 	return &Service{
-		baseURL:  defaultBaseURL,
-		client:   client,
-		cache:    make(map[string]cacheEntry),
-		inflight: make(map[string]*inflightCall),
+		baseURL:      defaultBaseURL,
+		client:       client,
+		cache:        make(map[string]cacheEntry),
+		inflight:     make(map[string]*inflightCall),
+		metaCache:    make(map[string]metaCacheEntry),
+		metaInflight: make(map[string]*metaInflightCall),
 	}
 }
 
@@ -198,8 +238,19 @@ func (s *Service) Category(ctx context.Context, kind, typ string, start, limit i
 	return s.fetchHot(ctx, spec, start, limit)
 }
 
+func normalizeSort(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "time":
+		return "time"
+	case "rating":
+		return "rating"
+	default:
+		return "vote"
+	}
+}
+
 // FetchPlaylist loads a curated Douban official subject_collection ranking or celebrity works list.
-func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, start, limit int) (CategoryResult, error) {
+func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, sortBy string, start, limit int) (CategoryResult, error) {
 	start, limit = clampPagination(start, limit)
 	base := strings.TrimRight(s.baseURL, "/")
 
@@ -208,19 +259,225 @@ func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, st
 		target := fmt.Sprintf("%s/rexxar/api/v2/subject_collection/%s/items?start=%d&count=%d",
 			base, url.PathEscape(pl.TargetID), start, limit)
 		return s.cachedFetch(ctx, target, func() (CategoryResult, error) {
-			return s.requestCollection(ctx, target)
+			return s.requestCollection(ctx, target, start)
 		})
 	case "celebrity":
-		target := fmt.Sprintf("%s/rexxar/api/v2/celebrity/%s/works?start=%d&count=%d&sort=vote",
-			base, url.PathEscape(pl.TargetID), start, limit)
-		cacheKey := target + "|role=" + pl.RoleFilter
+		normSort := normalizeSort(sortBy)
+		apiSort := "vote"
+		if normSort == "time" {
+			apiSort = "time"
+		}
+		target := fmt.Sprintf("%s/rexxar/api/v2/celebrity/%s/works?start=%d&count=%d&sort=%s",
+			base, url.PathEscape(pl.TargetID), start, limit, apiSort)
+		cacheKey := target + "|role=" + pl.RoleFilter + "|clientSort=" + normSort
 		referer := fmt.Sprintf("https://m.douban.com/movie/celebrity/%s/", url.PathEscape(pl.TargetID))
 		return s.cachedFetch(ctx, cacheKey, func() (CategoryResult, error) {
-			return s.requestCelebrityWorks(ctx, target, referer, pl.RoleFilter)
+			return s.requestCelebrityWorks(ctx, target, referer, pl.RoleFilter, normSort, start)
 		})
 	default:
 		return CategoryResult{}, errors.New("不支持的片单类型")
 	}
+}
+
+// ResolvePlaylistsMeta enriches playlists with covers and item counts concurrently under a tight timeout.
+func (s *Service) ResolvePlaylistsMeta(ctx context.Context, list []store.PlaylistConfig) []PlaylistSummary {
+	out := make([]PlaylistSummary, len(list))
+	if len(list) == 0 {
+		return out
+	}
+	metaCtx, cancel := context.WithTimeout(ctx, metaWindow)
+	defer cancel()
+
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i, pl := range list {
+		out[i] = PlaylistSummary{PlaylistConfig: pl}
+		wg.Go(func() {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-metaCtx.Done():
+				if pl.Cover != "" {
+					out[i].ResolvedCover = pl.Cover
+				}
+				return
+			}
+			meta := s.resolvePlaylistMeta(metaCtx, pl)
+			if pl.Cover != "" {
+				out[i].ResolvedCover = pl.Cover
+			} else {
+				out[i].ResolvedCover = meta.cover
+			}
+			out[i].Total = meta.total
+		})
+	}
+	wg.Wait()
+	return out
+}
+
+func (s *Service) resolvePlaylistMeta(ctx context.Context, pl store.PlaylistConfig) playlistMeta {
+	key := pl.SourceType + ":" + pl.TargetID
+	s.mu.Lock()
+	if entry, hit := s.metaCache[key]; hit && time.Now().Before(entry.expiresAt) {
+		s.mu.Unlock()
+		return entry.val
+	}
+	if call, busy := s.metaInflight[key]; busy {
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.val
+		case <-ctx.Done():
+			return playlistMeta{}
+		}
+	}
+	call := &metaInflightCall{done: make(chan struct{})}
+	s.metaInflight[key] = call
+	s.mu.Unlock()
+
+	var meta playlistMeta
+	base := strings.TrimRight(s.baseURL, "/")
+	switch pl.SourceType {
+	case "collection":
+		target := fmt.Sprintf("%s/rexxar/api/v2/subject_collection/%s/items?start=0&count=1", base, url.PathEscape(pl.TargetID))
+		if body, err := s.getJSONBody(ctx, target, "https://movie.douban.com/"); err == nil {
+			var raw struct {
+				Total             int                 `json:"total"`
+				Items             []doubanItemPayload `json:"subject_collection_items"`
+				SubjectCollection struct {
+					CoverURL      string `json:"cover_url"`
+					HeaderFgImage string `json:"header_fg_image"`
+					Total         int    `json:"total"`
+				} `json:"subject_collection"`
+			}
+			if json.Unmarshal(body, &raw) == nil {
+				meta.total = raw.Total
+				if meta.total == 0 {
+					meta.total = raw.SubjectCollection.Total
+				}
+				switch {
+				case raw.SubjectCollection.CoverURL != "":
+					meta.cover = raw.SubjectCollection.CoverURL
+				case raw.SubjectCollection.HeaderFgImage != "":
+					meta.cover = raw.SubjectCollection.HeaderFgImage
+				case len(raw.Items) > 0:
+					it := raw.Items[0]
+					if it.Pic.Normal != "" {
+						meta.cover = it.Pic.Normal
+					} else if it.Pic.Large != "" {
+						meta.cover = it.Pic.Large
+					} else {
+						meta.cover = it.CoverURL
+					}
+				}
+			}
+		}
+	case "celebrity":
+		target := fmt.Sprintf("%s/rexxar/api/v2/celebrity/%s", base, url.PathEscape(pl.TargetID))
+		referer := fmt.Sprintf("https://m.douban.com/movie/celebrity/%s/", url.PathEscape(pl.TargetID))
+		if body, err := s.getJSONBody(ctx, target, referer); err == nil {
+			var raw struct {
+				Cover struct {
+					Large struct {
+						URL string `json:"url"`
+					} `json:"large"`
+					Normal struct {
+						URL string `json:"url"`
+					} `json:"normal"`
+				} `json:"cover"`
+				CoverImg struct {
+					URL string `json:"url"`
+				} `json:"cover_img"`
+			}
+			if json.Unmarshal(body, &raw) == nil {
+				switch {
+				case raw.Cover.Large.URL != "":
+					meta.cover = raw.Cover.Large.URL
+				case raw.Cover.Normal.URL != "":
+					meta.cover = raw.Cover.Normal.URL
+				case raw.CoverImg.URL != "":
+					meta.cover = raw.CoverImg.URL
+				}
+			}
+		}
+	}
+
+	s.mu.Lock()
+	call.val = meta
+	close(call.done)
+	delete(s.metaInflight, key)
+	if meta.cover != "" || meta.total > 0 {
+		s.metaCache[key] = metaCacheEntry{val: meta, expiresAt: time.Now().Add(cacheTTL)}
+	}
+	s.mu.Unlock()
+	return meta
+}
+
+// SearchPlaylists queries Douban mobile search and returns official movie/TV subject_collection hits.
+func (s *Service) SearchPlaylists(ctx context.Context, query string) ([]PlaylistSearchHit, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return []PlaylistSearchHit{}, nil
+	}
+	target := fmt.Sprintf("%s/rexxar/api/v2/search/weixin?q=%s&start=0&count=10",
+		strings.TrimRight(s.baseURL, "/"), url.QueryEscape(q))
+	body, err := s.getJSONBody(ctx, target, "https://m.douban.com/")
+	if err != nil {
+		return nil, err
+	}
+
+	var raw struct {
+		Items []struct {
+			Layout string `json:"layout"`
+			Target struct {
+				Doulists []struct {
+					ID         string `json:"id"`
+					Title      string `json:"title"`
+					Subtitle   string `json:"card_subtitle"`
+					CoverURL   string `json:"cover_url"`
+					TargetType string `json:"target_type"`
+					URI        string `json:"uri"`
+				} `json:"doulists"`
+			} `json:"target"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]PlaylistSearchHit, 0)
+	for _, item := range raw.Items {
+		if item.Layout != "doulist_cards" {
+			continue
+		}
+		for _, dl := range item.Target.Doulists {
+			id := strings.TrimSpace(dl.ID)
+			title := strings.TrimSpace(dl.Title)
+			if id == "" || title == "" {
+				continue
+			}
+			if dl.TargetType != "collection" && !strings.Contains(dl.URI, "/subject_collection/") {
+				continue
+			}
+			if strings.Contains(dl.URI, "category=book") || strings.Contains(dl.URI, "category=music") {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			out = append(out, PlaylistSearchHit{
+				ID:         id,
+				Title:      title,
+				Subtitle:   strings.TrimSpace(dl.Subtitle),
+				Cover:      strings.TrimSpace(dl.CoverURL),
+				SourceType: "collection",
+				TargetID:   id,
+			})
+		}
+	}
+	return out, nil
 }
 
 func clampPagination(start, limit int) (int, int) {
@@ -397,7 +654,7 @@ func (s *Service) requestDouban(ctx context.Context, targetURL string) (Category
 	return CategoryResult{Items: items, Total: raw.Total}, nil
 }
 
-func (s *Service) requestCollection(ctx context.Context, targetURL string) (CategoryResult, error) {
+func (s *Service) requestCollection(ctx context.Context, targetURL string, start int) (CategoryResult, error) {
 	body, err := s.getJSONBody(ctx, targetURL, "https://movie.douban.com/")
 	if err != nil {
 		return CategoryResult{}, err
@@ -418,10 +675,17 @@ func (s *Service) requestCollection(ctx context.Context, targetURL string) (Cate
 		}
 		items = append(items, mapDoubanItem(it))
 	}
-	return CategoryResult{Items: items, Total: raw.Total}, nil
+	nextStart := start + len(raw.Items)
+	hasMore := len(raw.Items) > 0 && (raw.Total == 0 || nextStart < raw.Total)
+	return CategoryResult{
+		Items:     items,
+		Total:     raw.Total,
+		HasMore:   hasMore,
+		NextStart: nextStart,
+	}, nil
 }
 
-func (s *Service) requestCelebrityWorks(ctx context.Context, targetURL, referer, roleFilter string) (CategoryResult, error) {
+func (s *Service) requestCelebrityWorks(ctx context.Context, targetURL, referer, roleFilter, sortBy string, start int) (CategoryResult, error) {
 	body, err := s.getJSONBody(ctx, targetURL, referer)
 	if err != nil {
 		return CategoryResult{}, err
@@ -455,5 +719,19 @@ func (s *Service) requestCelebrityWorks(ctx context.Context, targetURL, referer,
 		}
 		items = append(items, mapDoubanItem(w))
 	}
-	return CategoryResult{Items: items, Total: raw.Total}, nil
+	if sortBy == "rating" && len(items) > 1 {
+		sort.SliceStable(items, func(i, j int) bool {
+			ri, _ := strconv.ParseFloat(items[i].Rating, 64)
+			rj, _ := strconv.ParseFloat(items[j].Rating, 64)
+			return ri > rj
+		})
+	}
+	nextStart := start + len(raw.Works)
+	hasMore := len(raw.Works) > 0 && (raw.Total == 0 || nextStart < raw.Total)
+	return CategoryResult{
+		Items:     items,
+		Total:     raw.Total,
+		HasMore:   hasMore,
+		NextStart: nextStart,
+	}, nil
 }

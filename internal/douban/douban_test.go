@@ -37,11 +37,11 @@ func TestFetchPlaylistCollection(t *testing.T) {
 		ID:         "movie_top250",
 		SourceType: "collection",
 		TargetID:   "movie_top250",
-	}, 0, 18)
+	}, "", 0, 18)
 	if err != nil {
 		t.Fatalf("FetchPlaylist failed: %v", err)
 	}
-	if res.Total != 250 || len(res.Items) != 1 {
+	if res.Total != 250 || len(res.Items) != 1 || !res.HasMore || res.NextStart != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 	it := res.Items[0]
@@ -50,14 +50,26 @@ func TestFetchPlaylistCollection(t *testing.T) {
 	}
 }
 
-func TestFetchPlaylistCelebrityFiltersRoleAndUnreleased(t *testing.T) {
+func TestFetchPlaylistCelebritySortAndFilter(t *testing.T) {
+	var gotSort string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/rexxar/api/v2/celebrity/1054524/works" {
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
+		gotSort = r.URL.Query().Get("sort")
 		_, _ = w.Write([]byte(`{
-			"total": 3,
+			"total": 4,
 			"works": [
+				{
+					"roles": ["导演"],
+					"work": {
+						"id": "100",
+						"title": "较低分",
+						"year": "2020",
+						"is_released": true,
+						"rating": {"value": 7.6}
+					}
+				},
 				{
 					"roles": ["导演", "编剧"],
 					"work": {
@@ -95,16 +107,78 @@ func TestFetchPlaylistCelebrityFiltersRoleAndUnreleased(t *testing.T) {
 	svc := NewService(srv.Client())
 	svc.baseURL = srv.URL
 
-	res, err := svc.FetchPlaylist(context.Background(), store.PlaylistConfig{
+	pl := store.PlaylistConfig{
 		ID:         "dir_nolan",
 		SourceType: "celebrity",
 		TargetID:   "1054524",
 		RoleFilter: "导演",
-	}, 0, 18)
-	if err != nil {
-		t.Fatalf("FetchPlaylist celebrity failed: %v", err)
 	}
-	if len(res.Items) != 1 || res.Items[0].ID != "1889243" || res.Items[0].Poster != "https://img3.doubanio.com/interstellar.jpg" {
-		t.Fatalf("expected only released directed work, got %+v", res.Items)
+
+	resRating, err := svc.FetchPlaylist(context.Background(), pl, "rating", 0, 18)
+	if err != nil {
+		t.Fatalf("FetchPlaylist rating failed: %v", err)
+	}
+	if gotSort != "vote" {
+		t.Fatalf("expected rating mode to fetch vote from upstream, got %s", gotSort)
+	}
+	if len(resRating.Items) != 2 || resRating.Items[0].ID != "1889243" || resRating.HasMore || resRating.NextStart != 4 {
+		t.Fatalf("unexpected rating sorted result: %+v", resRating)
+	}
+
+	if _, err := svc.FetchPlaylist(context.Background(), pl, "time", 0, 18); err != nil {
+		t.Fatalf("FetchPlaylist time failed: %v", err)
+	}
+	if gotSort != "time" {
+		t.Fatalf("expected time sort passed upstream, got %s", gotSort)
+	}
+}
+
+func TestResolvePlaylistMetaAndSearch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rexxar/api/v2/subject_collection/movie_top250/items":
+			_, _ = w.Write([]byte(`{"total":250,"subject_collection":{"cover_url":"https://img.doubanio.com/top250.jpg"},"subject_collection_items":[]}`))
+		case "/rexxar/api/v2/celebrity/1054524":
+			_, _ = w.Write([]byte(`{"cover":{"large":{"url":"https://img.doubanio.com/nolan.jpg"}}}`))
+		case "/rexxar/api/v2/search/weixin":
+			_, _ = w.Write([]byte(`{
+				"items": [
+					{
+						"layout": "doulist_cards",
+						"target": {
+							"doulists": [
+								{"id":"ECVEEBZ4I","title":"诺兰主要导演电影","card_subtitle":"36516人关注","cover_url":"https://img.doubanio.com/c1.jpg","target_type":"collection","uri":"douban://douban.com/subject_collection/ECVEEBZ4I?category=movie"},
+								{"id":"BOOK1","title":"诺兰图书","target_type":"collection","uri":"douban://douban.com/subject_collection/BOOK1?category=book"}
+							]
+						}
+					}
+				]
+			}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	svc := NewService(srv.Client())
+	svc.baseURL = srv.URL
+
+	summaries := svc.ResolvePlaylistsMeta(context.Background(), []store.PlaylistConfig{
+		{ID: "top250", Name: "Top 250", SourceType: "collection", TargetID: "movie_top250"},
+		{ID: "nolan", Name: "诺兰", SourceType: "celebrity", TargetID: "1054524"},
+	})
+	if summaries[0].ResolvedCover != "https://img.doubanio.com/top250.jpg" || summaries[0].Total != 250 {
+		t.Fatalf("unexpected collection summary: %+v", summaries[0])
+	}
+	if summaries[1].ResolvedCover != "https://img.doubanio.com/nolan.jpg" {
+		t.Fatalf("unexpected celebrity summary: %+v", summaries[1])
+	}
+
+	hits, err := svc.SearchPlaylists(context.Background(), "诺兰")
+	if err != nil {
+		t.Fatalf("SearchPlaylists failed: %v", err)
+	}
+	if len(hits) != 1 || hits[0].TargetID != "ECVEEBZ4I" {
+		t.Fatalf("expected only movie collection hit, got %+v", hits)
 	}
 }

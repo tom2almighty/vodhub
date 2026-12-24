@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
+import { PosterImage } from '@/components/media/PosterImage';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -31,14 +31,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useAdminPlaylists } from '@/hooks/useAdmin';
-import { resetAdminPlaylists, saveAdminPlaylists } from '@/lib/api';
+import { resetAdminPlaylists, saveAdminPlaylists, searchAdminDoubanPlaylists } from '@/lib/api';
 import { queryClient, queryKeys } from '@/lib/query';
-import type { PlaylistConfig, PlaylistGroup, PlaylistSourceType } from '@/lib/types';
-
-const GROUP_LABELS: Record<PlaylistGroup, string> = {
-  rank: '豆瓣榜单',
-  director: '导演片单',
-};
+import type { PlaylistConfig, PlaylistSearchHit, PlaylistSourceType } from '@/lib/types';
 
 const SOURCE_TYPE_LABELS: Record<PlaylistSourceType, string> = {
   collection: '豆瓣官方榜单 (collection)',
@@ -48,12 +43,16 @@ const SOURCE_TYPE_LABELS: Record<PlaylistSourceType, string> = {
 const EMPTY_FORM: PlaylistConfig = {
   id: '',
   name: '',
-  group: 'director',
-  sourceType: 'celebrity',
+  sourceType: 'collection',
   targetId: '',
-  roleFilter: '导演',
+  cover: '',
+  roleFilter: '',
   description: '',
 };
+
+const COLLECTION_URL_RE = /\/subject_collection\/([a-zA-Z0-9_-]+)/;
+const CELEBRITY_URL_RE = /\/celebrity\/(\d+)/;
+const PERSONAGE_URL_RE = /\/personage\/(\d+)/;
 
 export function AdminPlaylistsTab() {
   const { data, isLoading, isError, refetch } = useAdminPlaylists(true);
@@ -66,6 +65,10 @@ export function AdminPlaylistsTab() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editIndex, setEditIndex] = useState(-1);
   const [form, setForm] = useState<PlaylistConfig>(EMPTY_FORM);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchHits, setSearchHits] = useState<PlaylistSearchHit[]>([]);
 
   useEffect(() => {
     if (!data) return;
@@ -83,6 +86,8 @@ export function AdminPlaylistsTab() {
   const openAdd = () => {
     setEditIndex(-1);
     setForm(EMPTY_FORM);
+    setSearchQuery('');
+    setSearchHits([]);
     setDialogOpen(true);
   };
 
@@ -91,7 +96,63 @@ export function AdminPlaylistsTab() {
     if (!target) return;
     setEditIndex(idx);
     setForm({ ...target });
+    setSearchQuery('');
+    setSearchHits([]);
     setDialogOpen(true);
+  };
+
+  const handleSearchDouban = async () => {
+    const q = searchQuery.trim();
+    if (!q) return;
+    setSearching(true);
+    try {
+      const hits = await searchAdminDoubanPlaylists(q);
+      setSearchHits(hits);
+      if (hits.length === 0) toast.info('未搜到匹配的豆瓣官方片单');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '搜索豆瓣片单失败');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const applySearchHit = (hit: PlaylistSearchHit) => {
+    setForm((prev) => ({
+      ...prev,
+      name: hit.title,
+      sourceType: 'collection',
+      targetId: hit.targetId,
+      cover: hit.cover || prev.cover || '',
+      roleFilter: '',
+      description: prev.description || hit.subtitle || '',
+    }));
+    setSearchHits([]);
+    toast.success(`已填入「${hit.title}」`);
+  };
+
+  const handleTargetIdChange = (raw: string) => {
+    const colMatch = raw.match(COLLECTION_URL_RE);
+    if (colMatch) {
+      setForm((f) => ({ ...f, sourceType: 'collection', targetId: colMatch[1] }));
+      toast.success(`已识别官方榜单 ID：${colMatch[1]}`);
+      return;
+    }
+    const celMatch = raw.match(CELEBRITY_URL_RE);
+    if (celMatch) {
+      setForm((f) => ({
+        ...f,
+        sourceType: 'celebrity',
+        targetId: celMatch[1],
+        roleFilter: f.roleFilter || '导演',
+      }));
+      toast.success(`已识别影人 ID：${celMatch[1]}`);
+      return;
+    }
+    if (PERSONAGE_URL_RE.test(raw)) {
+      toast.error('新版 personage 8 位 ID 不兼容影人接口，请在上方搜索该导演的官方片单');
+      return;
+    }
+    setForm((f) => ({ ...f, targetId: raw }));
   };
 
   const handleApplyForm = (e: React.FormEvent) => {
@@ -105,9 +166,9 @@ export function AdminPlaylistsTab() {
     const nextItem: PlaylistConfig = {
       id: form.id.trim(),
       name,
-      group: form.group,
       sourceType: form.sourceType,
       targetId,
+      cover: form.cover?.trim() || undefined,
       roleFilter:
         form.sourceType === 'celebrity' ? form.roleFilter?.trim() || undefined : undefined,
       description: form.description?.trim() || undefined,
@@ -188,8 +249,7 @@ export function AdminPlaylistsTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          支持豆瓣官方榜单（如 <code className="text-xs">movie_top250</code>）和豆瓣影人作品（如{' '}
-          <code className="text-xs">1054524</code> 诺兰）。
+          前台统一按此顺序以封面墙展示；新增弹窗支持搜索豆瓣官方片单或直接粘贴豆瓣链接自动提取 ID。
         </p>
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setResetOpen(true)}>
@@ -217,8 +277,7 @@ export function AdminPlaylistsTab() {
           <TableHeader>
             <TableRow>
               <TableHead>名称</TableHead>
-              <TableHead className="w-28">分组</TableHead>
-              <TableHead className="w-36">来源类型</TableHead>
+              <TableHead className="w-28">来源类型</TableHead>
               <TableHead className="w-40">目标 ID</TableHead>
               <TableHead className="w-24">角色筛选</TableHead>
               <TableHead className="w-36 text-right">操作</TableHead>
@@ -227,7 +286,7 @@ export function AdminPlaylistsTab() {
           <TableBody>
             {items.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
                   暂无片单配置，点击右上角「新增片单」或「恢复默认」
                 </TableCell>
               </TableRow>
@@ -241,9 +300,6 @@ export function AdminPlaylistsTab() {
                         {pl.description}
                       </div>
                     )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{GROUP_LABELS[pl.group]}</Badge>
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {pl.sourceType === 'collection' ? '官方榜单' : '影人作品'}
@@ -303,11 +359,70 @@ export function AdminPlaylistsTab() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editIndex >= 0 ? '编辑片单' : '新增片单'}</DialogTitle>
-            <DialogDescription>修改完成后点击页面右上角「保存片单」生效。</DialogDescription>
+            <DialogDescription>
+              可搜索豆瓣官方合集自动填入，或在目标 ID 中直接粘贴豆瓣链接。
+            </DialogDescription>
           </DialogHeader>
+
+          <div className="space-y-2 rounded-md border border-border bg-muted/25 p-3">
+            <Label htmlFor="pl-douban-search" className="text-xs text-muted-foreground">
+              搜索豆瓣官方片单 / 导演合集
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="pl-douban-search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSearchDouban();
+                  }
+                }}
+                placeholder="例如：诺兰、奥斯卡、高分悬疑"
+                className="h-8 text-sm"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={searching || !searchQuery.trim()}
+                onClick={() => void handleSearchDouban()}
+                className="h-8 shrink-0 gap-1"
+              >
+                {searching ? <Spinner className="size-3.5" /> : <Search className="h-3.5 w-3.5" />}
+                搜索
+              </Button>
+            </div>
+            {searchHits.length > 0 && (
+              <ul className="max-h-48 space-y-1.5 overflow-y-auto pt-1">
+                {searchHits.map((hit) => (
+                  <li key={hit.id}>
+                    <button
+                      type="button"
+                      onClick={() => applySearchHit(hit)}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-md border border-border bg-card p-2 text-left transition-colors hover:bg-accent"
+                    >
+                      <div className="relative h-12 w-9 shrink-0 overflow-hidden rounded bg-muted">
+                        {hit.cover && <PosterImage src={hit.cover} alt={hit.title} />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium">{hit.title}</div>
+                        <div className="truncate font-mono text-xs text-muted-foreground">
+                          {hit.targetId}
+                          {hit.subtitle ? ` · ${hit.subtitle}` : ''}
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <form onSubmit={handleApplyForm} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="pl-name">片单名称</Label>
@@ -316,28 +431,11 @@ export function AdminPlaylistsTab() {
                 required
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="例如：昆汀·塔伦蒂诺"
+                placeholder="例如：克里斯托弗·诺兰主要导演电影"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>显示分组</Label>
-                <Select
-                  value={form.group}
-                  onValueChange={(v) => {
-                    if (v === 'rank' || v === 'director') setForm((f) => ({ ...f, group: v }));
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue>{GROUP_LABELS[form.group]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="rank">豆瓣榜单</SelectItem>
-                    <SelectItem value="director">导演片单</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
               <div className="space-y-1.5">
                 <Label>接口类型</Label>
                 <Select
@@ -357,19 +455,20 @@ export function AdminPlaylistsTab() {
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="pl-target">目标 ID</Label>
-              <Input
-                id="pl-target"
-                required
-                value={form.targetId}
-                onChange={(e) => setForm((f) => ({ ...f, targetId: e.target.value }))}
-                placeholder={
-                  form.sourceType === 'collection' ? '例如：movie_top250' : '例如：1054524'
-                }
-              />
+              <div className="space-y-1.5">
+                <Label htmlFor="pl-target">目标 ID 或豆瓣链接</Label>
+                <Input
+                  id="pl-target"
+                  required
+                  value={form.targetId}
+                  onChange={(e) => handleTargetIdChange(e.target.value)}
+                  placeholder={
+                    form.sourceType === 'collection'
+                      ? 'movie_top250 或粘贴链接'
+                      : '1054524 或粘贴链接'
+                  }
+                />
+              </div>
             </div>
 
             {form.sourceType === 'celebrity' && (
@@ -385,12 +484,23 @@ export function AdminPlaylistsTab() {
             )}
 
             <div className="space-y-1.5">
+              <Label htmlFor="pl-cover">封面 URL（可选，留空自动获取）</Label>
+              <Input
+                id="pl-cover"
+                type="url"
+                value={form.cover || ''}
+                onChange={(e) => setForm((f) => ({ ...f, cover: e.target.value }))}
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <Label htmlFor="pl-desc">简介（可选）</Label>
               <Input
                 id="pl-desc"
                 value={form.description || ''}
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                placeholder="展示在片单页面顶部"
+                placeholder="展示在片单详情顶部"
               />
             </div>
 

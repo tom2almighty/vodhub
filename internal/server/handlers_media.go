@@ -49,9 +49,11 @@ func (s *Server) handleDoubanCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
-func (s *Server) handleListPlaylists(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
+	summaries := s.douban.ResolvePlaylistsMeta(r.Context(), s.settings.Get().Playlists)
+	w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items": s.settings.Get().Playlists,
+		"items": summaries,
 	})
 }
 
@@ -62,17 +64,24 @@ func (s *Server) handlePlaylistItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "PLAYLIST_NOT_FOUND", "片单不存在")
 		return
 	}
+	sortBy := strings.TrimSpace(r.URL.Query().Get("sort"))
 	start, _ := strconv.Atoi(r.URL.Query().Get("start"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 
-	data, err := s.douban.FetchPlaylist(r.Context(), pl, start, limit)
+	data, err := s.douban.FetchPlaylist(r.Context(), pl, sortBy, start, limit)
 	if err != nil {
 		s.logger.Error("douban playlist failed", "id", id, "sourceType", pl.SourceType, "targetId", pl.TargetID, "error", err)
 		writeError(w, http.StatusBadGateway, "DOUBAN_ERROR", "获取片单内容失败，请稍后重试")
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=1800, s-maxage=1800")
-	writeJSON(w, http.StatusOK, data)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"playlist":  pl,
+		"items":     data.Items,
+		"total":     data.Total,
+		"hasMore":   data.HasMore,
+		"nextStart": data.NextStart,
+	})
 }
 
 func (s *Server) handleShortDramaChannels(w http.ResponseWriter, _ *http.Request) {

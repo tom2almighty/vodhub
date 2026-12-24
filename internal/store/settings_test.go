@@ -42,7 +42,6 @@ func TestSettingsStoreDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("SaveGeneral must preserve playlists")
 	}
 
-	// Reload from disk.
 	reloaded, err := OpenSettings(dir)
 	if err != nil {
 		t.Fatalf("reload OpenSettings failed: %v", err)
@@ -60,21 +59,24 @@ func TestSettingsStorePlaylistsValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.SavePlaylists([]PlaylistConfig{{Name: "坏", Group: "bad", SourceType: "collection", TargetID: "movie_top250"}}); err == nil {
-		t.Fatal("expected error for invalid group")
+	if _, err := s.SavePlaylists([]PlaylistConfig{{Name: "坏", SourceType: "bad", TargetID: "movie_top250"}}); err == nil {
+		t.Fatal("expected error for invalid sourceType")
 	}
-	if _, err := s.SavePlaylists([]PlaylistConfig{{Name: "坏", Group: "rank", SourceType: "collection", TargetID: "../etc"}}); err == nil {
+	if _, err := s.SavePlaylists([]PlaylistConfig{{Name: "坏", SourceType: "collection", TargetID: "../etc"}}); err == nil {
 		t.Fatal("expected error for invalid targetId")
+	}
+	if _, err := s.SavePlaylists([]PlaylistConfig{{Name: "坏", SourceType: "collection", TargetID: "movie_top250", Cover: "javascript:alert(1)"}}); err == nil {
+		t.Fatal("expected error for invalid cover url")
 	}
 
 	saved, err := s.SavePlaylists([]PlaylistConfig{
-		{Name: "自定义榜单", Group: "rank", SourceType: "collection", TargetID: "movie_top250"},
+		{Name: "自定义榜单", SourceType: "collection", TargetID: "movie_top250", Cover: "https://img.example.com/cover.jpg"},
 	})
 	if err != nil {
 		t.Fatalf("SavePlaylists failed: %v", err)
 	}
-	if len(saved) != 1 || saved[0].ID == "" {
-		t.Fatalf("expected generated ID, got %+v", saved)
+	if len(saved) != 1 || saved[0].ID == "" || saved[0].Cover != "https://img.example.com/cover.jpg" {
+		t.Fatalf("expected generated ID and cover preserved, got %+v", saved)
 	}
 
 	reset, err := s.ResetPlaylists()

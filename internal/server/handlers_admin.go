@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"vodhub/internal/store"
@@ -62,6 +63,23 @@ func (s *Server) handleAdminSaveSettings(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleAdminListPlaylists(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": s.settings.Get().Playlists,
+	})
+}
+
+func (s *Server) handleAdminSearchPlaylists(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "MISSING_QUERY", "请输入搜索关键词")
+		return
+	}
+	hits, err := s.douban.SearchPlaylists(r.Context(), q)
+	if err != nil {
+		s.logger.Error("search douban playlists failed", "query", q, "error", err)
+		writeError(w, http.StatusBadGateway, "DOUBAN_ERROR", "搜索豆瓣片单失败，请稍后重试")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": hits,
 	})
 }
 

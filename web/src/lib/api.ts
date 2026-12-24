@@ -9,6 +9,9 @@ import type {
   DoubanCategoryResult,
   DoubanKind,
   PlaylistConfig,
+  PlaylistItemsResult,
+  PlaylistSearchHit,
+  PlaylistSort,
   PlaySessionPayload,
   PlaySessionResponse,
   ProbeInfo,
@@ -186,6 +189,17 @@ export async function resetAdminPlaylists(): Promise<PlaylistConfig[]> {
   const data = await apiJson<{ items?: PlaylistConfig[] }>('/api/admin/playlists/reset', {
     method: 'POST',
   });
+  return data.items || [];
+}
+
+export async function searchAdminDoubanPlaylists(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PlaylistSearchHit[]> {
+  const data = await apiJson<{ items?: PlaylistSearchHit[] }>(
+    `/api/admin/playlists/search?q=${encodeURIComponent(query)}`,
+    { signal },
+  );
   return data.items || [];
 }
 
@@ -379,14 +393,15 @@ export async function fetchPlaylists(signal?: AbortSignal): Promise<PlaylistConf
 }
 
 export async function fetchPlaylistItems(
-  params: { id: string; start?: number; limit?: number },
+  params: { id: string; sort?: PlaylistSort; start?: number; limit?: number },
   signal?: AbortSignal,
-): Promise<DoubanCategoryResult> {
+): Promise<PlaylistItemsResult> {
   const search = new URLSearchParams({
     start: String(params.start ?? 0),
     limit: String(params.limit ?? 18),
   });
-  return apiJson<DoubanCategoryResult>(
+  if (params.sort) search.set('sort', params.sort);
+  return apiJson<PlaylistItemsResult>(
     `/api/playlists/${encodeURIComponent(params.id)}/items?${search.toString()}`,
     { signal },
   );

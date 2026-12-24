@@ -32,9 +32,9 @@ var validPlaylistTargetRe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 type PlaylistConfig struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
-	Group       string `json:"group"`      // "rank" | "director"
 	SourceType  string `json:"sourceType"` // "collection" | "celebrity"
 	TargetID    string `json:"targetId"`
+	Cover       string `json:"cover,omitempty"`
 	RoleFilter  string `json:"roleFilter,omitempty"`
 	Description string `json:"description,omitempty"`
 }
@@ -71,7 +71,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "movie_top250",
 			Name:        "豆瓣电影 Top 250",
-			Group:       "rank",
 			SourceType:  "collection",
 			TargetID:    "movie_top250",
 			Description: "豆瓣电影综合评分最高的 250 部经典影片",
@@ -79,7 +78,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "movie_weekly_best",
 			Name:        "一周口碑电影榜",
-			Group:       "rank",
 			SourceType:  "collection",
 			TargetID:    "movie_weekly_best",
 			Description: "每周更新的口碑电影榜单",
@@ -87,7 +85,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "tv_chinese_best_weekly",
 			Name:        "华语口碑剧集榜",
-			Group:       "rank",
 			SourceType:  "collection",
 			TargetID:    "tv_chinese_best_weekly",
 			Description: "每周更新的华语高分剧集榜单",
@@ -95,7 +92,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "tv_global_best_weekly",
 			Name:        "全球口碑剧集榜",
-			Group:       "rank",
 			SourceType:  "collection",
 			TargetID:    "tv_global_best_weekly",
 			Description: "每周更新的全球高分剧集榜单",
@@ -103,16 +99,14 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_nolan",
 			Name:        "克里斯托弗·诺兰",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1054524",
 			RoleFilter:  "导演",
-			Description: "诺兰执导作品（按评价人数/热度排序）",
+			Description: "诺兰执导作品",
 		},
 		{
 			ID:          "dir_miyazaki",
 			Name:        "宫崎骏",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1054439",
 			RoleFilter:  "导演",
@@ -121,7 +115,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_jiangwen",
 			Name:        "姜文",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1025185",
 			RoleFilter:  "导演",
@@ -130,7 +123,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_wongkarwai",
 			Name:        "王家卫",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1041024",
 			RoleFilter:  "导演",
@@ -139,7 +131,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_stephenchow",
 			Name:        "周星驰",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1048026",
 			Description: "周星驰导演与主演代表作品",
@@ -147,7 +138,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_anglee",
 			Name:        "李安",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1054421",
 			RoleFilter:  "导演",
@@ -156,7 +146,6 @@ func DefaultPlaylists() []PlaylistConfig {
 		{
 			ID:          "dir_zhangyimou",
 			Name:        "张艺谋",
-			Group:       "director",
 			SourceType:  "celebrity",
 			TargetID:    "1054395",
 			RoleFilter:  "导演",
@@ -356,10 +345,6 @@ func normalizePlaylists(list []PlaylistConfig) ([]PlaylistConfig, error) {
 		if name == "" {
 			return nil, errors.New("片单名称不能为空")
 		}
-		group := strings.TrimSpace(raw.Group)
-		if group != "rank" && group != "director" {
-			return nil, fmt.Errorf("片单「%s」分组无效（仅支持 rank / director）", name)
-		}
 		sourceType := strings.TrimSpace(raw.SourceType)
 		if sourceType != "collection" && sourceType != "celebrity" {
 			return nil, fmt.Errorf("片单「%s」类型无效（仅支持 collection / celebrity）", name)
@@ -367,6 +352,10 @@ func normalizePlaylists(list []PlaylistConfig) ([]PlaylistConfig, error) {
 		targetID := strings.TrimSpace(raw.TargetID)
 		if !validPlaylistTargetRe.MatchString(targetID) {
 			return nil, fmt.Errorf("片单「%s」目标 ID 无效（仅支持字母、数字、下划线和短横线）", name)
+		}
+		cover := strings.TrimSpace(raw.Cover)
+		if cover != "" && !IsHTTPURL(cover) {
+			return nil, fmt.Errorf("片单「%s」封面链接必须是合法的 http(s) URL", name)
 		}
 
 		id := strings.TrimSpace(raw.ID)
@@ -383,9 +372,9 @@ func normalizePlaylists(list []PlaylistConfig) ([]PlaylistConfig, error) {
 		out = append(out, PlaylistConfig{
 			ID:          id,
 			Name:        name,
-			Group:       group,
 			SourceType:  sourceType,
 			TargetID:    targetID,
+			Cover:       cover,
 			RoleFilter:  strings.TrimSpace(raw.RoleFilter),
 			Description: strings.TrimSpace(raw.Description),
 		})

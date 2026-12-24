@@ -103,6 +103,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/admin/settings", s.requireAdmin(http.HandlerFunc(s.handleAdminGetSettings)))
 	s.mux.Handle("PUT /api/admin/settings", s.requireAdmin(http.HandlerFunc(s.handleAdminSaveSettings)))
 	s.mux.Handle("GET /api/admin/playlists", s.requireAdmin(http.HandlerFunc(s.handleAdminListPlaylists)))
+	s.mux.Handle("GET /api/admin/playlists/search", s.requireAdmin(http.HandlerFunc(s.handleAdminSearchPlaylists)))
 	s.mux.Handle("PUT /api/admin/playlists", s.requireAdmin(http.HandlerFunc(s.handleAdminSavePlaylists)))
 	s.mux.Handle("POST /api/admin/playlists/reset", s.requireAdmin(http.HandlerFunc(s.handleAdminResetPlaylists)))
 
