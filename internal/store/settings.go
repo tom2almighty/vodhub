@@ -65,7 +65,7 @@ type GeneralSettingsPatch struct {
 	ImageProxyAllowedHosts []string `json:"imageProxyAllowedHosts"`
 }
 
-// DefaultPlaylists returns the built-in Douban official rankings and verified director playlists.
+// DefaultPlaylists returns the built-in default Douban ranking playlist.
 func DefaultPlaylists() []PlaylistConfig {
 	return []PlaylistConfig{
 		{
@@ -74,82 +74,6 @@ func DefaultPlaylists() []PlaylistConfig {
 			SourceType:  "collection",
 			TargetID:    "movie_top250",
 			Description: "豆瓣电影综合评分最高的 250 部经典影片",
-		},
-		{
-			ID:          "movie_weekly_best",
-			Name:        "一周口碑电影榜",
-			SourceType:  "collection",
-			TargetID:    "movie_weekly_best",
-			Description: "每周更新的口碑电影榜单",
-		},
-		{
-			ID:          "tv_chinese_best_weekly",
-			Name:        "华语口碑剧集榜",
-			SourceType:  "collection",
-			TargetID:    "tv_chinese_best_weekly",
-			Description: "每周更新的华语高分剧集榜单",
-		},
-		{
-			ID:          "tv_global_best_weekly",
-			Name:        "全球口碑剧集榜",
-			SourceType:  "collection",
-			TargetID:    "tv_global_best_weekly",
-			Description: "每周更新的全球高分剧集榜单",
-		},
-		{
-			ID:          "dir_nolan",
-			Name:        "克里斯托弗·诺兰",
-			SourceType:  "celebrity",
-			TargetID:    "1054524",
-			RoleFilter:  "导演",
-			Description: "诺兰执导作品",
-		},
-		{
-			ID:          "dir_miyazaki",
-			Name:        "宫崎骏",
-			SourceType:  "celebrity",
-			TargetID:    "1054439",
-			RoleFilter:  "导演",
-			Description: "宫崎骏执导动画代表作",
-		},
-		{
-			ID:          "dir_jiangwen",
-			Name:        "姜文",
-			SourceType:  "celebrity",
-			TargetID:    "1025185",
-			RoleFilter:  "导演",
-			Description: "姜文执导作品全集",
-		},
-		{
-			ID:          "dir_wongkarwai",
-			Name:        "王家卫",
-			SourceType:  "celebrity",
-			TargetID:    "1041024",
-			RoleFilter:  "导演",
-			Description: "王家卫执导经典华语电影",
-		},
-		{
-			ID:          "dir_stephenchow",
-			Name:        "周星驰",
-			SourceType:  "celebrity",
-			TargetID:    "1048026",
-			Description: "周星驰导演与主演代表作品",
-		},
-		{
-			ID:          "dir_anglee",
-			Name:        "李安",
-			SourceType:  "celebrity",
-			TargetID:    "1054421",
-			RoleFilter:  "导演",
-			Description: "李安执导代表作品",
-		},
-		{
-			ID:          "dir_zhangyimou",
-			Name:        "张艺谋",
-			SourceType:  "celebrity",
-			TargetID:    "1054395",
-			RoleFilter:  "导演",
-			Description: "张艺谋执导代表作品",
 		},
 	}
 }

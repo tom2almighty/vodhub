@@ -15,8 +15,8 @@ func TestSettingsStoreDefaultsAndPersistence(t *testing.T) {
 	if got.SiteName != DefaultSiteName || got.SearchConcurrency != DefaultSearchConcurrency {
 		t.Fatalf("unexpected defaults: %+v", got)
 	}
-	if len(got.Playlists) < 4 {
-		t.Fatalf("expected default playlists seeded, got %d", len(got.Playlists))
+	if len(got.Playlists) != 1 || got.Playlists[0].ID != "movie_top250" {
+		t.Fatalf("expected only movie_top250 default playlist, got %+v", got.Playlists)
 	}
 
 	saved, err := s.SaveGeneral(GeneralSettingsPatch{

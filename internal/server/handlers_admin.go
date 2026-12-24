@@ -1,12 +1,17 @@
 package server
 
 import (
+	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
+	"vodhub/internal/douban"
 	"vodhub/internal/store"
 )
+
+var digitsOnlyRe = regexp.MustCompile(`^[0-9]+$`)
 
 func (s *Server) handleAdminGetSettings(w http.ResponseWriter, _ *http.Request) {
 	settings := s.settings.Get()
@@ -81,6 +86,25 @@ func (s *Server) handleAdminSearchPlaylists(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": hits,
 	})
+}
+
+func (s *Server) handleAdminResolvePersonage(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if !digitsOnlyRe.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "INVALID_ID", "无效的 personage ID")
+		return
+	}
+	info, err := s.douban.ResolvePersonage(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, douban.ErrNoCelebrityProfile) {
+			writeError(w, http.StatusNotFound, "NO_CELEBRITY_PROFILE", err.Error())
+			return
+		}
+		s.logger.Error("resolve douban personage failed", "id", id, "error", err)
+		writeError(w, http.StatusBadGateway, "DOUBAN_ERROR", "解析豆瓣人物 ID 失败，请稍后重试")
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func (s *Server) handleAdminSavePlaylists(w http.ResponseWriter, r *http.Request) {

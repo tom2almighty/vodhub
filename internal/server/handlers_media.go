@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"vodhub/internal/cms"
+	"vodhub/internal/douban"
 	"vodhub/internal/shortdrama"
 )
 
@@ -65,23 +66,46 @@ func (s *Server) handlePlaylistItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sortBy := strings.TrimSpace(r.URL.Query().Get("sort"))
+	roleExplicit := r.URL.Query().Has("role")
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	mediaType := strings.TrimSpace(r.URL.Query().Get("mediaType"))
 	start, _ := strconv.Atoi(r.URL.Query().Get("start"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 
-	data, err := s.douban.FetchPlaylist(r.Context(), pl, sortBy, start, limit)
+	data, err := s.douban.FetchPlaylist(r.Context(), pl, douban.PlaylistQuery{
+		SortBy:       sortBy,
+		Role:         role,
+		RoleExplicit: roleExplicit,
+		MediaType:    mediaType,
+		Start:        start,
+		Limit:        limit,
+	})
 	if err != nil {
 		s.logger.Error("douban playlist failed", "id", id, "sourceType", pl.SourceType, "targetId", pl.TargetID, "error", err)
 		writeError(w, http.StatusBadGateway, "DOUBAN_ERROR", "获取片单内容失败，请稍后重试")
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=1800, s-maxage=1800")
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"playlist":  pl,
 		"items":     data.Items,
 		"total":     data.Total,
 		"hasMore":   data.HasMore,
 		"nextStart": data.NextStart,
-	})
+	}
+	if len(data.AvailableRoles) > 0 {
+		resp["availableRoles"] = data.AvailableRoles
+	}
+	if len(data.AvailableMediaTypes) > 0 {
+		resp["availableMediaTypes"] = data.AvailableMediaTypes
+	}
+	if data.ActiveRole != "" {
+		resp["activeRole"] = data.ActiveRole
+	}
+	if data.ActiveMediaType != "" {
+		resp["activeMediaType"] = data.ActiveMediaType
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleShortDramaChannels(w http.ResponseWriter, _ *http.Request) {

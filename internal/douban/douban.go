@@ -20,18 +20,27 @@ import (
 )
 
 const (
-	defaultBaseURL  = "https://m.douban.com"
-	fetchTimeout    = 10 * time.Second
-	metaWindow      = 4 * time.Second
-	cacheTTL        = 7 * 24 * time.Hour
-	maxCacheSize    = 200
-	defaultLimit    = 18
-	maxLimit        = 50
-	maxStart        = 5000
-	doubanUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	defaultBaseURL      = "https://m.douban.com"
+	defaultMovieBaseURL = "https://movie.douban.com"
+	fetchTimeout        = 10 * time.Second
+	metaWindow          = 4 * time.Second
+	cacheTTL            = 7 * 24 * time.Hour
+	maxCacheSize        = 200
+	defaultLimit        = 18
+	maxLimit            = 50
+	maxStart            = 5000
+	celebPageSize       = 50
+	celebMaxPages       = 6
+	doubanUserAgent     = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-var yearRe = regexp.MustCompile(`(\d{4})`)
+var (
+	yearRe = regexp.MustCompile(`(\d{4})`)
+	dateRe = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}|\d{4}-\d{2})`)
+
+	// ErrNoCelebrityProfile indicates a Douban personage entry has no movie/TV celebrity profile.
+	ErrNoCelebrityProfile = errors.New("该豆瓣人物暂无影视影人档案")
+)
 
 type RecommendationItem struct {
 	ID          string `json:"id"`
@@ -40,6 +49,7 @@ type RecommendationItem struct {
 	Year        string `json:"year"`
 	Rating      string `json:"rating"`
 	Rank        int    `json:"rank,omitempty"`
+	MediaType   string `json:"mediaType,omitempty"`
 	ExternalURL string `json:"externalUrl,omitempty"`
 }
 
@@ -50,10 +60,32 @@ type HomeRecommendations struct {
 }
 
 type CategoryResult struct {
-	Items     []RecommendationItem `json:"items"`
-	Total     int                  `json:"total"`
-	HasMore   bool                 `json:"hasMore"`
-	NextStart int                  `json:"nextStart,omitempty"`
+	Items               []RecommendationItem `json:"items"`
+	Total               int                  `json:"total"`
+	HasMore             bool                 `json:"hasMore"`
+	NextStart           int                  `json:"nextStart,omitempty"`
+	AvailableRoles      []string             `json:"availableRoles,omitempty"`
+	AvailableMediaTypes []string             `json:"availableMediaTypes,omitempty"`
+	ActiveRole          string               `json:"activeRole,omitempty"`
+	ActiveMediaType     string               `json:"activeMediaType,omitempty"`
+}
+
+// PlaylistQuery carries pagination, sort, and optional celebrity filter options.
+type PlaylistQuery struct {
+	SortBy       string
+	Role         string // "" falls back to pl.RoleFilter unless RoleExplicit is true; "all" clears filter
+	RoleExplicit bool
+	MediaType    string // "" | "all" | "movie" | "tv"
+	Start        int
+	Limit        int
+}
+
+// PersonageInfo holds the resolved mapping from a Douban personage ID to its celebrity ID.
+type PersonageInfo struct {
+	PersonageID string `json:"personageId"`
+	CelebrityID string `json:"celebrityId"`
+	Name        string `json:"name"`
+	Cover       string `json:"cover,omitempty"`
 }
 
 type Categories struct {
@@ -140,24 +172,54 @@ type metaInflightCall struct {
 	val  playlistMeta
 }
 
+type celebWork struct {
+	Item      RecommendationItem
+	RawRoles  []string
+	MediaType string
+	SortDate  string
+}
+
+type celebCatalog struct {
+	Works               []celebWork
+	AvailableRoles      []string
+	AvailableMediaTypes []string
+}
+
+type celebCacheEntry struct {
+	val       celebCatalog
+	expiresAt time.Time
+}
+
+type celebInflightCall struct {
+	done chan struct{}
+	val  celebCatalog
+	err  error
+}
+
 type Service struct {
-	baseURL      string
-	client       *http.Client
-	mu           sync.Mutex
-	cache        map[string]cacheEntry
-	inflight     map[string]*inflightCall
-	metaCache    map[string]metaCacheEntry
-	metaInflight map[string]*metaInflightCall
+	baseURL       string
+	movieBaseURL  string
+	client        *http.Client
+	mu            sync.Mutex
+	cache         map[string]cacheEntry
+	inflight      map[string]*inflightCall
+	metaCache     map[string]metaCacheEntry
+	metaInflight  map[string]*metaInflightCall
+	celebCache    map[string]celebCacheEntry
+	celebInflight map[string]*celebInflightCall
 }
 
 func NewService(client *http.Client) *Service {
 	return &Service{
-		baseURL:      defaultBaseURL,
-		client:       client,
-		cache:        make(map[string]cacheEntry),
-		inflight:     make(map[string]*inflightCall),
-		metaCache:    make(map[string]metaCacheEntry),
-		metaInflight: make(map[string]*metaInflightCall),
+		baseURL:       defaultBaseURL,
+		movieBaseURL:  defaultMovieBaseURL,
+		client:        client,
+		cache:         make(map[string]cacheEntry),
+		inflight:      make(map[string]*inflightCall),
+		metaCache:     make(map[string]metaCacheEntry),
+		metaInflight:  make(map[string]*metaInflightCall),
+		celebCache:    make(map[string]celebCacheEntry),
+		celebInflight: make(map[string]*celebInflightCall),
 	}
 }
 
@@ -249,9 +311,42 @@ func normalizeSort(raw string) string {
 	}
 }
 
+// ResolvePersonage resolves a Douban personage ID to its movie/TV celebrity ID and basic metadata.
+func (s *Service) ResolvePersonage(ctx context.Context, personageID string) (PersonageInfo, error) {
+	pid := strings.TrimSpace(personageID)
+	target := fmt.Sprintf("%s/rexxar/api/v2/personage/%s", strings.TrimRight(s.baseURL, "/"), url.PathEscape(pid))
+	body, err := s.getJSONBody(ctx, target, "https://m.douban.com/")
+	if err != nil {
+		return PersonageInfo{}, err
+	}
+
+	var raw struct {
+		ID          string `json:"id"`
+		CelebrityID string `json:"celebrity_id"`
+		Title       string `json:"title"`
+		Avatar      string `json:"avatar"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return PersonageInfo{}, err
+	}
+	cid := strings.TrimSpace(raw.CelebrityID)
+	if cid == "" {
+		return PersonageInfo{}, ErrNoCelebrityProfile
+	}
+	if strings.TrimSpace(raw.ID) != "" {
+		pid = strings.TrimSpace(raw.ID)
+	}
+	return PersonageInfo{
+		PersonageID: pid,
+		CelebrityID: cid,
+		Name:        strings.TrimSpace(raw.Title),
+		Cover:       strings.TrimSpace(raw.Avatar),
+	}, nil
+}
+
 // FetchPlaylist loads a curated Douban official subject_collection ranking or celebrity works list.
-func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, sortBy string, start, limit int) (CategoryResult, error) {
-	start, limit = clampPagination(start, limit)
+func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, q PlaylistQuery) (CategoryResult, error) {
+	start, limit := clampPagination(q.Start, q.Limit)
 	base := strings.TrimRight(s.baseURL, "/")
 
 	switch pl.SourceType {
@@ -262,18 +357,71 @@ func (s *Service) FetchPlaylist(ctx context.Context, pl store.PlaylistConfig, so
 			return s.requestCollection(ctx, target, start)
 		})
 	case "celebrity":
-		normSort := normalizeSort(sortBy)
-		apiSort := "vote"
-		if normSort == "time" {
-			apiSort = "time"
+		catalog, err := s.fetchCelebrityCatalog(ctx, pl.TargetID)
+		if err != nil {
+			return CategoryResult{}, err
 		}
-		target := fmt.Sprintf("%s/rexxar/api/v2/celebrity/%s/works?start=%d&count=%d&sort=%s",
-			base, url.PathEscape(pl.TargetID), start, limit, apiSort)
-		cacheKey := target + "|role=" + pl.RoleFilter + "|clientSort=" + normSort
-		referer := fmt.Sprintf("https://m.douban.com/movie/celebrity/%s/", url.PathEscape(pl.TargetID))
-		return s.cachedFetch(ctx, cacheKey, func() (CategoryResult, error) {
-			return s.requestCelebrityWorks(ctx, target, referer, pl.RoleFilter, normSort, start)
-		})
+
+		var effectiveRole string
+		if q.RoleExplicit {
+			r := strings.TrimSpace(q.Role)
+			if r != "" && r != "all" {
+				effectiveRole = r
+			}
+		} else {
+			effectiveRole = strings.TrimSpace(pl.RoleFilter)
+		}
+
+		effectiveType := normalizeMediaType(q.MediaType)
+		normSort := normalizeSort(q.SortBy)
+
+		filtered := make([]celebWork, 0, len(catalog.Works))
+		for _, w := range catalog.Works {
+			if effectiveRole != "" && !slices.ContainsFunc(w.RawRoles, func(r string) bool {
+				return strings.Contains(r, effectiveRole)
+			}) {
+				continue
+			}
+			if effectiveType != "" && w.MediaType != effectiveType {
+				continue
+			}
+			filtered = append(filtered, w)
+		}
+
+		switch normSort {
+		case "time":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				return filtered[i].SortDate > filtered[j].SortDate
+			})
+		case "rating":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				ri, _ := strconv.ParseFloat(filtered[i].Item.Rating, 64)
+				rj, _ := strconv.ParseFloat(filtered[j].Item.Rating, 64)
+				return ri > rj
+			})
+		}
+
+		total := len(filtered)
+		items := make([]RecommendationItem, 0)
+		nextStart := start
+		if start < total {
+			end := min(start+limit, total)
+			items = make([]RecommendationItem, 0, end-start)
+			for _, w := range filtered[start:end] {
+				items = append(items, w.Item)
+			}
+			nextStart = end
+		}
+		return CategoryResult{
+			Items:               items,
+			Total:               total,
+			HasMore:             nextStart < total,
+			NextStart:           nextStart,
+			AvailableRoles:      slices.Clone(catalog.AvailableRoles),
+			AvailableMediaTypes: slices.Clone(catalog.AvailableMediaTypes),
+			ActiveRole:          effectiveRole,
+			ActiveMediaType:     effectiveType,
+		}, nil
 	default:
 		return CategoryResult{}, errors.New("不支持的片单类型")
 	}
@@ -413,12 +561,94 @@ func (s *Service) resolvePlaylistMeta(ctx context.Context, pl store.PlaylistConf
 	return meta
 }
 
-// SearchPlaylists queries Douban mobile search and returns official movie/TV subject_collection hits.
+// SearchPlaylists searches Douban celebrities and official movie/TV subject_collection rankings concurrently.
 func (s *Service) SearchPlaylists(ctx context.Context, query string) ([]PlaylistSearchHit, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
 		return []PlaylistSearchHit{}, nil
 	}
+
+	var (
+		wg             sync.WaitGroup
+		celebs         []PlaylistSearchHit
+		collections    []PlaylistSearchHit
+		errCel, errCol error
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		celebs, errCel = s.searchCelebrities(ctx, q)
+	}()
+	go func() {
+		defer wg.Done()
+		collections, errCol = s.searchCollections(ctx, q)
+	}()
+	wg.Wait()
+
+	if errCel != nil && errCol != nil {
+		return nil, fmt.Errorf("celebrity: %w; collection: %w", errCel, errCol)
+	}
+
+	seen := make(map[string]struct{}, len(celebs)+len(collections))
+	out := make([]PlaylistSearchHit, 0, len(celebs)+len(collections))
+	appendUnique := func(list []PlaylistSearchHit) {
+		for _, hit := range list {
+			key := hit.SourceType + ":" + hit.TargetID
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, hit)
+		}
+	}
+	appendUnique(celebs)
+	appendUnique(collections)
+	return out, nil
+}
+
+func (s *Service) searchCelebrities(ctx context.Context, q string) ([]PlaylistSearchHit, error) {
+	target := fmt.Sprintf("%s/j/subject_suggest?q=%s",
+		strings.TrimRight(s.movieBaseURL, "/"), url.QueryEscape(q))
+	body, err := s.getJSONBody(ctx, target, "https://movie.douban.com/")
+	if err != nil {
+		return nil, err
+	}
+
+	var raw []struct {
+		ID       string `json:"id"`
+		Title    string `json:"title"`
+		SubTitle string `json:"sub_title"`
+		Img      string `json:"img"`
+		Type     string `json:"type"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, err
+	}
+
+	out := make([]PlaylistSearchHit, 0)
+	for _, it := range raw {
+		if it.Type != "celebrity" {
+			continue
+		}
+		id := strings.TrimSpace(it.ID)
+		title := strings.TrimSpace(it.Title)
+		if id == "" || title == "" {
+			continue
+		}
+		out = append(out, PlaylistSearchHit{
+			ID:         "cel:" + id,
+			Title:      title,
+			Subtitle:   strings.TrimSpace(it.SubTitle),
+			Cover:      strings.TrimSpace(it.Img),
+			SourceType: "celebrity",
+			TargetID:   id,
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) searchCollections(ctx context.Context, q string) ([]PlaylistSearchHit, error) {
 	target := fmt.Sprintf("%s/rexxar/api/v2/search/weixin?q=%s&start=0&count=10",
 		strings.TrimRight(s.baseURL, "/"), url.QueryEscape(q))
 	body, err := s.getJSONBody(ctx, target, "https://m.douban.com/")
@@ -445,7 +675,6 @@ func (s *Service) SearchPlaylists(ctx context.Context, query string) ([]Playlist
 		return nil, err
 	}
 
-	seen := make(map[string]struct{})
 	out := make([]PlaylistSearchHit, 0)
 	for _, item := range raw.Items {
 		if item.Layout != "doulist_cards" {
@@ -460,15 +689,11 @@ func (s *Service) SearchPlaylists(ctx context.Context, query string) ([]Playlist
 			if dl.TargetType != "collection" && !strings.Contains(dl.URI, "/subject_collection/") {
 				continue
 			}
-			if strings.Contains(dl.URI, "category=book") || strings.Contains(dl.URI, "category=music") {
+			if isExcludedCollectionCategory(dl.URI) {
 				continue
 			}
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
 			out = append(out, PlaylistSearchHit{
-				ID:         id,
+				ID:         "col:" + id,
 				Title:      title,
 				Subtitle:   strings.TrimSpace(dl.Subtitle),
 				Cover:      strings.TrimSpace(dl.CoverURL),
@@ -478,6 +703,15 @@ func (s *Service) SearchPlaylists(ctx context.Context, query string) ([]Playlist
 		}
 	}
 	return out, nil
+}
+
+func isExcludedCollectionCategory(uri string) bool {
+	for _, cat := range []string{"category=book", "category=music", "category=common", "category=game", "category=drama"} {
+		if strings.Contains(uri, cat) {
+			return true
+		}
+	}
+	return false
 }
 
 func clampPagination(start, limit int) (int, int) {
@@ -588,13 +822,16 @@ func (s *Service) getJSONBody(ctx context.Context, targetURL, referer string) ([
 }
 
 type doubanItemPayload struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Year         string `json:"year"`
-	CardSubtitle string `json:"card_subtitle"`
-	CoverURL     string `json:"cover_url"`
-	Rank         int    `json:"rank"`
-	IsReleased   *bool  `json:"is_released"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Type         string   `json:"type"`
+	Year         string   `json:"year"`
+	Pubdate      []string `json:"pubdate"`
+	ReleaseDate  string   `json:"release_date"`
+	CardSubtitle string   `json:"card_subtitle"`
+	CoverURL     string   `json:"cover_url"`
+	Rank         int      `json:"rank"`
+	IsReleased   *bool    `json:"is_released"`
 	Pic          struct {
 		Normal string `json:"normal"`
 		Large  string `json:"large"`
@@ -622,6 +859,7 @@ func mapDoubanItem(it doubanItemPayload) RecommendationItem {
 			year = m[1]
 		}
 	}
+	mediaType := normalizeMediaType(it.Type)
 	return RecommendationItem{
 		ID:          it.ID,
 		Title:       it.Title,
@@ -629,6 +867,7 @@ func mapDoubanItem(it doubanItemPayload) RecommendationItem {
 		Rating:      rating,
 		Year:        year,
 		Rank:        it.Rank,
+		MediaType:   mediaType,
 		ExternalURL: "https://movie.douban.com/subject/" + it.ID,
 	}
 }
@@ -685,53 +924,213 @@ func (s *Service) requestCollection(ctx context.Context, targetURL string, start
 	}, nil
 }
 
-func (s *Service) requestCelebrityWorks(ctx context.Context, targetURL, referer, roleFilter, sortBy string, start int) (CategoryResult, error) {
-	body, err := s.getJSONBody(ctx, targetURL, referer)
-	if err != nil {
-		return CategoryResult{}, err
+func normalizeMediaType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "movie":
+		return "movie"
+	case "tv":
+		return "tv"
+	default:
+		return ""
+	}
+}
+
+func normalizePrimaryRole(raw string) string {
+	r := strings.TrimSpace(raw)
+	if i := strings.Index(r, " - "); i >= 0 {
+		r = r[:i]
+	}
+	if i := strings.Index(r, "("); i >= 0 {
+		r = r[:i]
+	}
+	if i := strings.Index(r, "（"); i >= 0 {
+		r = r[:i]
+	}
+	return strings.TrimSpace(r)
+}
+
+func extractSortDate(w doubanItemPayload, year string) string {
+	for _, p := range w.Pubdate {
+		if m := dateRe.FindStringSubmatch(p); len(m) > 1 {
+			d := m[1]
+			if len(d) == 7 {
+				return d + "-00"
+			}
+			return d
+		}
+	}
+	if m := dateRe.FindStringSubmatch(w.ReleaseDate); len(m) > 1 {
+		d := m[1]
+		if len(d) == 7 {
+			return d + "-00"
+		}
+		return d
+	}
+	if len(year) == 4 {
+		return year + "-00-00"
+	}
+	return ""
+}
+
+func (s *Service) fetchCelebrityCatalog(ctx context.Context, celebrityID string) (celebCatalog, error) {
+	key := strings.TrimSpace(celebrityID)
+	s.mu.Lock()
+	if entry, hit := s.celebCache[key]; hit && time.Now().Before(entry.expiresAt) {
+		s.mu.Unlock()
+		return entry.val, nil
+	}
+	if call, busy := s.celebInflight[key]; busy {
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.val, call.err
+		case <-ctx.Done():
+			return celebCatalog{}, ctx.Err()
+		}
+	}
+	call := &celebInflightCall{done: make(chan struct{})}
+	s.celebInflight[key] = call
+	s.mu.Unlock()
+
+	val, err := s.loadCelebrityCatalog(ctx, key)
+
+	s.mu.Lock()
+	call.val = val
+	call.err = err
+	close(call.done)
+	delete(s.celebInflight, key)
+	if err == nil {
+		if len(s.celebCache) >= maxCacheSize {
+			now := time.Now()
+			for k, v := range s.celebCache {
+				if now.After(v.expiresAt) {
+					delete(s.celebCache, k)
+				}
+			}
+			if len(s.celebCache) >= maxCacheSize {
+				for k := range s.celebCache {
+					delete(s.celebCache, k)
+					break
+				}
+			}
+		}
+		s.celebCache[key] = celebCacheEntry{val: val, expiresAt: time.Now().Add(cacheTTL)}
+	}
+	s.mu.Unlock()
+
+	return val, err
+}
+
+func (s *Service) loadCelebrityCatalog(ctx context.Context, celebrityID string) (celebCatalog, error) {
+	base := strings.TrimRight(s.baseURL, "/")
+	escID := url.PathEscape(celebrityID)
+	referer := fmt.Sprintf("https://m.douban.com/movie/celebrity/%s/", escID)
+
+	seen := make(map[string]struct{})
+	roleCounts := make(map[string]int)
+	hasMovie := false
+	hasTV := false
+	works := make([]celebWork, 0)
+
+	offset := 0
+	for range celebMaxPages {
+		target := fmt.Sprintf("%s/rexxar/api/v2/celebrity/%s/works?start=%d&count=%d&sort=vote",
+			base, escID, offset, celebPageSize)
+		body, err := s.getJSONBody(ctx, target, referer)
+		if err != nil {
+			if len(works) > 0 {
+				break
+			}
+			return celebCatalog{}, err
+		}
+
+		var raw struct {
+			Total int `json:"total"`
+			Works []struct {
+				Roles []string          `json:"roles"`
+				Work  doubanItemPayload `json:"work"`
+			} `json:"works"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			if len(works) > 0 {
+				break
+			}
+			return celebCatalog{}, err
+		}
+		if len(raw.Works) == 0 {
+			break
+		}
+
+		for _, entry := range raw.Works {
+			w := entry.Work
+			if w.ID == "" || w.Title == "" {
+				continue
+			}
+			if w.IsReleased != nil && !*w.IsReleased {
+				continue
+			}
+			if _, dup := seen[w.ID]; dup {
+				continue
+			}
+			seen[w.ID] = struct{}{}
+
+			item := mapDoubanItem(w)
+			seenPrimary := make(map[string]struct{}, len(entry.Roles))
+			for _, r := range entry.Roles {
+				p := normalizePrimaryRole(r)
+				if p == "" {
+					continue
+				}
+				if _, dup := seenPrimary[p]; dup {
+					continue
+				}
+				seenPrimary[p] = struct{}{}
+				roleCounts[p]++
+			}
+			switch item.MediaType {
+			case "movie":
+				hasMovie = true
+			case "tv":
+				hasTV = true
+			}
+
+			works = append(works, celebWork{
+				Item:      item,
+				RawRoles:  slices.Clone(entry.Roles),
+				MediaType: item.MediaType,
+				SortDate:  extractSortDate(w, item.Year),
+			})
+		}
+
+		offset += len(raw.Works)
+		if raw.Total > 0 && offset >= raw.Total {
+			break
+		}
 	}
 
-	var raw struct {
-		Total int `json:"total"`
-		Works []struct {
-			Roles []string          `json:"roles"`
-			Work  doubanItemPayload `json:"work"`
-		} `json:"works"`
+	availableRoles := make([]string, 0, len(roleCounts))
+	for r := range roleCounts {
+		availableRoles = append(availableRoles, r)
 	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return CategoryResult{}, err
+	sort.Slice(availableRoles, func(i, j int) bool {
+		ci, cj := roleCounts[availableRoles[i]], roleCounts[availableRoles[j]]
+		if ci != cj {
+			return ci > cj
+		}
+		return availableRoles[i] < availableRoles[j]
+	})
+
+	availableTypes := make([]string, 0, 2)
+	if hasMovie {
+		availableTypes = append(availableTypes, "movie")
+	}
+	if hasTV {
+		availableTypes = append(availableTypes, "tv")
 	}
 
-	roleFilter = strings.TrimSpace(roleFilter)
-	items := make([]RecommendationItem, 0, len(raw.Works))
-	for _, entry := range raw.Works {
-		w := entry.Work
-		if w.ID == "" || w.Title == "" {
-			continue
-		}
-		if w.IsReleased != nil && !*w.IsReleased {
-			continue
-		}
-		if roleFilter != "" && !slices.ContainsFunc(entry.Roles, func(r string) bool {
-			return strings.Contains(r, roleFilter)
-		}) {
-			continue
-		}
-		items = append(items, mapDoubanItem(w))
-	}
-	if sortBy == "rating" && len(items) > 1 {
-		sort.SliceStable(items, func(i, j int) bool {
-			ri, _ := strconv.ParseFloat(items[i].Rating, 64)
-			rj, _ := strconv.ParseFloat(items[j].Rating, 64)
-			return ri > rj
-		})
-	}
-	nextStart := start + len(raw.Works)
-	hasMore := len(raw.Works) > 0 && (raw.Total == 0 || nextStart < raw.Total)
-	return CategoryResult{
-		Items:     items,
-		Total:     raw.Total,
-		HasMore:   hasMore,
-		NextStart: nextStart,
+	return celebCatalog{
+		Works:               works,
+		AvailableRoles:      availableRoles,
+		AvailableMediaTypes: availableTypes,
 	}, nil
 }

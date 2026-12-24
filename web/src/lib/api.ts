@@ -8,8 +8,10 @@ import type {
   DoubanCategories,
   DoubanCategoryResult,
   DoubanKind,
+  PersonageInfo,
   PlaylistConfig,
   PlaylistItemsResult,
+  PlaylistMediaType,
   PlaylistSearchHit,
   PlaylistSort,
   PlaySessionPayload,
@@ -203,6 +205,16 @@ export async function searchAdminDoubanPlaylists(
   return data.items || [];
 }
 
+export async function resolveAdminDoubanPersonage(
+  id: string,
+  signal?: AbortSignal,
+): Promise<PersonageInfo> {
+  return apiJson<PersonageInfo>(
+    `/api/admin/playlists/resolve-personage?id=${encodeURIComponent(id)}`,
+    { signal },
+  );
+}
+
 // ===== search & playback =====
 
 export interface SearchStreamCallbacks {
@@ -393,7 +405,14 @@ export async function fetchPlaylists(signal?: AbortSignal): Promise<PlaylistConf
 }
 
 export async function fetchPlaylistItems(
-  params: { id: string; sort?: PlaylistSort; start?: number; limit?: number },
+  params: {
+    id: string;
+    sort?: PlaylistSort;
+    role?: string;
+    mediaType?: PlaylistMediaType;
+    start?: number;
+    limit?: number;
+  },
   signal?: AbortSignal,
 ): Promise<PlaylistItemsResult> {
   const search = new URLSearchParams({
@@ -401,6 +420,8 @@ export async function fetchPlaylistItems(
     limit: String(params.limit ?? 18),
   });
   if (params.sort) search.set('sort', params.sort);
+  if (params.role !== undefined) search.set('role', params.role);
+  if (params.mediaType) search.set('mediaType', params.mediaType);
   return apiJson<PlaylistItemsResult>(
     `/api/playlists/${encodeURIComponent(params.id)}/items?${search.toString()}`,
     { signal },

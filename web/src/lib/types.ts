@@ -78,6 +78,7 @@ export interface RecommendationItem {
   year: string;
   rating: string;
   rank?: number;
+  mediaType?: 'movie' | 'tv';
   externalUrl?: string;
 }
 
@@ -218,6 +219,7 @@ export interface SiteConfig {
 
 export type PlaylistSourceType = 'collection' | 'celebrity';
 export type PlaylistSort = 'vote' | 'time' | 'rating';
+export type PlaylistMediaType = '' | 'movie' | 'tv';
 
 export interface PlaylistConfig {
   id: string;
@@ -237,6 +239,17 @@ export interface PlaylistItemsResult {
   total: number;
   hasMore: boolean;
   nextStart: number;
+  availableRoles?: string[];
+  availableMediaTypes?: Array<'movie' | 'tv'>;
+  activeRole?: string;
+  activeMediaType?: PlaylistMediaType;
+}
+
+export interface PersonageInfo {
+  personageId: string;
+  celebrityId: string;
+  name: string;
+  cover?: string;
 }
 
 export interface PlaylistSearchHit {

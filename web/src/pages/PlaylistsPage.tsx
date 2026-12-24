@@ -19,7 +19,7 @@ export default function PlaylistsPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight md:text-2xl">推荐片单</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          豆瓣官方榜单、专题合集与导演作品集，点击进入浏览全部作品。
+          豆瓣官方榜单与影人作品集，点击进入浏览全部作品。
         </p>
       </div>
 

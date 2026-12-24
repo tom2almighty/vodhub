@@ -27,7 +27,8 @@ export const queryKeys = {
   douban: (params: { kind: DoubanKind; type: string }) => ['douban', params] as const,
   doubanCategories: ['douban', 'categories'] as const,
   playlists: ['playlists'] as const,
-  playlistItems: (id: string, sort = 'vote') => ['playlists', 'items', id, sort] as const,
+  playlistItems: (id: string, sort = 'vote', role = '', mediaType = '') =>
+    ['playlists', 'items', id, sort, role, mediaType] as const,
   shortDramaChannels: ['short-drama', 'channels'] as const,
   shortDramaHome: ['short-drama', 'list', { channel: 'hot-drama', genre: '', page: 1 }] as const,
   shortDramaList: (params: { channel: string; genre: string }) =>

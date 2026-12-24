@@ -4,7 +4,7 @@
 
 ## Overview
 
-A single-binary, self-hosted Mac CMS video aggregator and player built with Go and React, featuring a unified admin console, concurrent streaming search, direct HLS/MP4 stream parsing, domestic Douban recommendations and curated playlists (official rankings and director filmographies), source-native catalog browsing, and optional per-source API request proxying.
+A single-binary, self-hosted Mac CMS video aggregator and player built with Go and React, featuring a unified admin console, concurrent streaming search, direct HLS/MP4 stream parsing, domestic Douban recommendations and curated playlists (official rankings and celebrity filmographies), source-native catalog browsing, and optional per-source API request proxying.
 
 Watch history and search history stay isolated per browser in `localStorage`. Authentication keeps a single admin password (`ADMIN_PASSWORD`) and an optional admin-managed viewer password.
 
