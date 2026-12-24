@@ -1,6 +1,6 @@
 import { authFetch } from './auth';
-import { getExcludedSourceIds, getIncludedSourceIds } from './sourcePrefs';
 import type {
+  AdminSettings,
   AdminSourcesPayload,
   CatalogKind,
   CMSCatalogPage,
@@ -8,6 +8,7 @@ import type {
   DoubanCategories,
   DoubanCategoryResult,
   DoubanKind,
+  PlaylistConfig,
   PlaySessionPayload,
   PlaySessionResponse,
   ProbeInfo,
@@ -90,7 +91,7 @@ export async function fetchSiteConfig(): Promise<SiteConfig> {
   }
 }
 
-// ===== sources (viewer quick list + admin management) =====
+// ===== sources (public list + admin management) =====
 
 export async function fetchSources(signal?: AbortSignal): Promise<SourceOption[]> {
   const data = await apiJson<{ items?: SourceOption[] }>('/api/sources', { signal });
@@ -151,6 +152,43 @@ export async function probeAdminSource(source: VideoSource): Promise<ProbeInfo> 
   return data.probe;
 }
 
+// ===== admin settings & playlists =====
+
+export async function fetchAdminSettings(signal?: AbortSignal): Promise<AdminSettings> {
+  return apiJson<AdminSettings>('/api/admin/settings', { signal });
+}
+
+export async function saveAdminSettings(
+  payload: Omit<AdminSettings, 'hasUpstreamProxy'>,
+): Promise<AdminSettings> {
+  return apiJson<AdminSettings>('/api/admin/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAdminPlaylists(signal?: AbortSignal): Promise<PlaylistConfig[]> {
+  const data = await apiJson<{ items?: PlaylistConfig[] }>('/api/admin/playlists', { signal });
+  return data.items || [];
+}
+
+export async function saveAdminPlaylists(items: PlaylistConfig[]): Promise<PlaylistConfig[]> {
+  const data = await apiJson<{ items?: PlaylistConfig[] }>('/api/admin/playlists', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items }),
+  });
+  return data.items || [];
+}
+
+export async function resetAdminPlaylists(): Promise<PlaylistConfig[]> {
+  const data = await apiJson<{ items?: PlaylistConfig[] }>('/api/admin/playlists/reset', {
+    method: 'POST',
+  });
+  return data.items || [];
+}
+
 // ===== search & playback =====
 
 export interface SearchStreamCallbacks {
@@ -158,15 +196,6 @@ export interface SearchStreamCallbacks {
   onResult(items: SearchResult[], sourceKey: string, sourceName: string): void;
   onProgress(completed: number, total: number): void;
   onComplete(totalResults: number, completedSources: number): void;
-}
-
-function sourceOverrideQuery(): string {
-  const excluded = getExcludedSourceIds();
-  const included = getIncludedSourceIds();
-  let params = '';
-  if (excluded.length > 0) params += `&exclude=${encodeURIComponent(excluded.join(','))}`;
-  if (included.length > 0) params += `&include=${encodeURIComponent(included.join(','))}`;
-  return params;
 }
 
 async function searchWithJsonFallback(
@@ -178,7 +207,7 @@ async function searchWithJsonFallback(
     items?: SearchResult[];
     totalSources?: number;
     completedSources?: number;
-  }>(`/api/search?q=${encodeURIComponent(query)}${sourceOverrideQuery()}`, { signal });
+  }>(`/api/search?q=${encodeURIComponent(query)}`, { signal });
   const total = data.totalSources || 0;
   const completed = data.completedSources || total;
   cb.onStart(total);
@@ -210,10 +239,7 @@ export async function searchStream(
 
   let resp: Response;
   try {
-    resp = await apiFetch(
-      `/api/search-stream?q=${encodeURIComponent(trimmed)}${sourceOverrideQuery()}`,
-      { signal },
-    );
+    resp = await apiFetch(`/api/search-stream?q=${encodeURIComponent(trimmed)}`, { signal });
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') return;
     throw err;
@@ -301,20 +327,15 @@ export async function createPlaySession(
   payload: PlaySessionPayload,
   signal?: AbortSignal,
 ): Promise<PlaySessionResponse> {
-  const excluded = getExcludedSourceIds();
-  const included = getIncludedSourceIds();
-  const body: PlaySessionPayload = { ...payload };
-  if (excluded.length) body.excludedSources = excluded;
-  if (included.length) body.includedSources = included;
   return apiJson<PlaySessionResponse>('/api/play-session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
     signal,
   });
 }
 
-// ===== douban =====
+// ===== douban & playlists =====
 
 export interface DoubanCategoryParams {
   kind: DoubanKind;
@@ -352,6 +373,25 @@ export async function fetchRecommendations(
   return apiJson<RecommendationHomeResult>('/api/recommendations', { signal });
 }
 
+export async function fetchPlaylists(signal?: AbortSignal): Promise<PlaylistConfig[]> {
+  const data = await apiJson<{ items?: PlaylistConfig[] }>('/api/playlists', { signal });
+  return data.items || [];
+}
+
+export async function fetchPlaylistItems(
+  params: { id: string; start?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<DoubanCategoryResult> {
+  const search = new URLSearchParams({
+    start: String(params.start ?? 0),
+    limit: String(params.limit ?? 18),
+  });
+  return apiJson<DoubanCategoryResult>(
+    `/api/playlists/${encodeURIComponent(params.id)}/items?${search.toString()}`,
+    { signal },
+  );
+}
+
 // ===== short drama (Hongguo discovery + CMS catalog) =====
 
 export async function fetchShortDramaChannels(signal?: AbortSignal): Promise<ShortDramaChannel[]> {
@@ -374,11 +414,9 @@ export async function fetchShortDramaList(
 }
 
 export async function fetchCMSShortDramaSources(signal?: AbortSignal): Promise<CMSCatalogSource[]> {
-  const override = sourceOverrideQuery().replace(/^&/, '');
-  const url = override
-    ? `/api/cms/short-drama/sources?${override}`
-    : '/api/cms/short-drama/sources';
-  const data = await apiJson<{ sources?: CMSCatalogSource[] }>(url, { signal });
+  const data = await apiJson<{ sources?: CMSCatalogSource[] }>('/api/cms/short-drama/sources', {
+    signal,
+  });
   return data.sources || [];
 }
 
@@ -394,7 +432,7 @@ export async function fetchCMSShortDramaItems(
   return apiJson<CMSCatalogPage>(`/api/cms/short-drama/items?${search.toString()}`, { signal });
 }
 
-// ===== unified CMS catalog (movie / tv / show / short) =====
+// ===== unified CMS catalog =====
 
 export async function fetchCMSCatalogSources(
   kind: CatalogKind,
@@ -402,8 +440,10 @@ export async function fetchCMSCatalogSources(
 ): Promise<CMSCatalogSource[]> {
   const search = new URLSearchParams({ kind });
   if (options?.refresh) search.set('refresh', '1');
-  const url = `/api/cms/catalog/sources?${search.toString()}${sourceOverrideQuery()}`;
-  const data = await apiJson<{ sources?: CMSCatalogSource[] }>(url, { signal: options?.signal });
+  const data = await apiJson<{ sources?: CMSCatalogSource[] }>(
+    `/api/cms/catalog/sources?${search.toString()}`,
+    { signal: options?.signal },
+  );
   return data.sources || [];
 }
 

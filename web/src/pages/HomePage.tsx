@@ -62,11 +62,13 @@ function RecommendationSection({
   label,
   items,
   doubanType,
+  moreHref,
   loading,
 }: {
   label: string;
   items: RecommendationItem[];
   doubanType: DoubanKind;
+  moreHref: string;
   loading: boolean;
 }) {
   return (
@@ -74,7 +76,7 @@ function RecommendationSection({
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold tracking-tight md:text-xl">{label}</h2>
         <Link
-          to={`/browse/${doubanType}`}
+          to={moreHref}
           className="flex items-center gap-1 rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           更多 <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -208,12 +210,14 @@ export default function HomePage() {
         label="电影"
         items={movies}
         doubanType="movie"
+        moreHref="/browse/movie?sub=%E5%8D%8E%E8%AF%AD"
         loading={recLoading && movies.length === 0}
       />
       <RecommendationSection
         label="剧集"
         items={tvShows}
         doubanType="tv"
+        moreHref="/browse/tv?sub=%E5%9B%BD%E4%BA%A7%E5%89%A7"
         loading={recLoading && tvShows.length === 0}
       />
       <ShortDramaHomeSection />
@@ -221,6 +225,7 @@ export default function HomePage() {
         label="综艺"
         items={varietyShows}
         doubanType="show"
+        moreHref="/browse/show?sub=%E5%9B%BD%E5%86%85"
         loading={recLoading && varietyShows.length === 0}
       />
     </div>

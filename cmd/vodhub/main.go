@@ -37,7 +37,18 @@ func main() {
 		os.Exit(1)
 	}
 
-	cmsClient := cms.NewClient(cfg.SearchConcurrency, cfg.SearchTimeout, cfg.UpstreamProxy)
+	settingsStore, err := store.OpenSettings(cfg.DataDir)
+	if err != nil {
+		logger.Error("failed to open settings store", "error", err, "data_dir", cfg.DataDir)
+		os.Exit(1)
+	}
+	settings := settingsStore.Get()
+
+	cmsClient := cms.NewClient(
+		settings.SearchConcurrency,
+		time.Duration(settings.SearchTimeoutSeconds)*time.Second,
+		settings.UpstreamProxy,
+	)
 	cmsClient.LoadCatalogCache(filepath.Join(cfg.DataDir, "catalog-cache.json"))
 
 	// Optional one-time bootstrap from SOURCES_URL / SOURCES_JSON when empty.
@@ -47,12 +58,12 @@ func main() {
 	}
 	seedCancel()
 
-	authSvc := auth.NewService(cfg.AdminPassword, cfg.AccessPassword, cfg.AuthSecret, cfg.AuthTokenTTL)
+	authSvc := auth.NewService(cfg.AdminPassword, settings.AccessPassword, cfg.AuthSecret, cfg.AuthTokenTTL)
 	doubanSvc := douban.NewService(cmsClient.DirectHTTPClient())
 	shortDramaSvc := shortdrama.NewService(cmsClient.DirectHTTPClient(), cmsClient.ProxyHTTPClient())
-	imgProxy := proxy.NewImageProxy(cfg.ImageProxyAllowedHosts)
+	imgProxy := proxy.NewImageProxy(settings.ImageProxyAllowedHosts)
 
-	srv := server.New(cfg, logger, authSvc, srcStore, cmsClient, doubanSvc, shortDramaSvc, imgProxy, web.DistFS())
+	srv := server.New(cfg, logger, authSvc, srcStore, settingsStore, cmsClient, doubanSvc, shortDramaSvc, imgProxy, web.DistFS())
 
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),

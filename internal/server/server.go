@@ -25,6 +25,7 @@ type Server struct {
 	logger     *slog.Logger
 	auth       *auth.Service
 	store      *store.Store
+	settings   *store.SettingsStore
 	cms        *cms.Client
 	douban     *douban.Service
 	shortDrama *shortdrama.Service
@@ -38,6 +39,7 @@ func New(
 	logger *slog.Logger,
 	authSvc *auth.Service,
 	srcStore *store.Store,
+	settingsStore *store.SettingsStore,
 	cmsClient *cms.Client,
 	doubanSvc *douban.Service,
 	shortDramaSvc *shortdrama.Service,
@@ -49,6 +51,7 @@ func New(
 		logger:     logger,
 		auth:       authSvc,
 		store:      srcStore,
+		settings:   settingsStore,
 		cms:        cmsClient,
 		douban:     doubanSvc,
 		shortDrama: shortDramaSvc,
@@ -80,6 +83,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/recommendations", s.requireAuth(http.HandlerFunc(s.handleRecommendations)))
 	s.mux.Handle("GET /api/douban/categories", s.requireAuth(http.HandlerFunc(s.handleDoubanCategories)))
 	s.mux.Handle("GET /api/douban/category", s.requireAuth(http.HandlerFunc(s.handleDoubanCategory)))
+	s.mux.Handle("GET /api/playlists", s.requireAuth(http.HandlerFunc(s.handleListPlaylists)))
+	s.mux.Handle("GET /api/playlists/{id}/items", s.requireAuth(http.HandlerFunc(s.handlePlaylistItems)))
 	s.mux.Handle("GET /api/short-drama/channels", s.requireAuth(http.HandlerFunc(s.handleShortDramaChannels)))
 	s.mux.Handle("GET /api/short-drama/list", s.requireAuth(http.HandlerFunc(s.handleShortDramaList)))
 	s.mux.Handle("GET /api/cms/catalog/sources", s.requireAuth(http.HandlerFunc(s.handleCMSCatalogSources)))
@@ -95,6 +100,11 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("DELETE /api/admin/sources/subscriptions/{id}", s.requireAdmin(http.HandlerFunc(s.handleAdminDeleteSubscription)))
 	s.mux.Handle("POST /api/admin/sources/import", s.requireAdmin(http.HandlerFunc(s.handleAdminImportSources)))
 	s.mux.Handle("POST /api/admin/sources/probe", s.requireAdmin(http.HandlerFunc(s.handleAdminProbeSource)))
+	s.mux.Handle("GET /api/admin/settings", s.requireAdmin(http.HandlerFunc(s.handleAdminGetSettings)))
+	s.mux.Handle("PUT /api/admin/settings", s.requireAdmin(http.HandlerFunc(s.handleAdminSaveSettings)))
+	s.mux.Handle("GET /api/admin/playlists", s.requireAdmin(http.HandlerFunc(s.handleAdminListPlaylists)))
+	s.mux.Handle("PUT /api/admin/playlists", s.requireAdmin(http.HandlerFunc(s.handleAdminSavePlaylists)))
+	s.mux.Handle("POST /api/admin/playlists/reset", s.requireAdmin(http.HandlerFunc(s.handleAdminResetPlaylists)))
 
 	// Catch-all for unknown /api paths
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

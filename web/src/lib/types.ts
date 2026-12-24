@@ -77,6 +77,7 @@ export interface RecommendationItem {
   poster: string;
   year: string;
   rating: string;
+  rank?: number;
   externalUrl?: string;
 }
 
@@ -196,8 +197,6 @@ export interface PlaySessionPayload {
   keyword?: string;
   expectedTitle?: string;
   expectedYear?: string;
-  excludedSources?: string[];
-  includedSources?: string[];
 }
 
 export interface PlaySessionResponse {
@@ -215,4 +214,29 @@ export interface SiteConfig {
   siteName: string;
   announcement: string;
   announcementTitle: string;
+}
+
+export type PlaylistGroup = 'rank' | 'director';
+export type PlaylistSourceType = 'collection' | 'celebrity';
+
+export interface PlaylistConfig {
+  id: string;
+  name: string;
+  group: PlaylistGroup;
+  sourceType: PlaylistSourceType;
+  targetId: string;
+  roleFilter?: string;
+  description?: string;
+}
+
+export interface AdminSettings {
+  siteName: string;
+  announcementTitle: string;
+  announcement: string;
+  accessPassword: string;
+  searchConcurrency: number;
+  searchTimeoutSeconds: number;
+  upstreamProxy: string;
+  imageProxyAllowedHosts: string[];
+  hasUpstreamProxy?: boolean;
 }

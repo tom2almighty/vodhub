@@ -1,24 +1,13 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
 import { fetchCMSCatalogItems, fetchCMSCatalogSources } from '@/lib/api';
 import { queryKeys } from '@/lib/query';
 import type { CatalogKind } from '@/lib/types';
-import { useSourcePrefs } from './useSources';
 
 const FIVE_MINUTES = 5 * 60 * 1000;
 
-export function useSourcePrefsKey(): string {
-  const overrides = useSourcePrefs();
-  return useMemo(() => {
-    const keys = Object.keys(overrides).sort();
-    return keys.map((k) => `${k}:${overrides[k] ? '1' : '0'}`).join(',');
-  }, [overrides]);
-}
-
 export function useCMSCatalogSources(kind: CatalogKind, enabled = true) {
-  const prefsKey = useSourcePrefsKey();
   return useQuery({
-    queryKey: queryKeys.cmsCatalogSources(kind, prefsKey),
+    queryKey: queryKeys.cmsCatalogSources(kind),
     queryFn: ({ signal }) => fetchCMSCatalogSources(kind, { signal }),
     enabled,
     staleTime: FIVE_MINUTES,
@@ -27,11 +16,10 @@ export function useCMSCatalogSources(kind: CatalogKind, enabled = true) {
 
 export function useRefreshCMSCatalog(kind: CatalogKind) {
   const queryClient = useQueryClient();
-  const prefsKey = useSourcePrefsKey();
   return useMutation({
     mutationFn: () => fetchCMSCatalogSources(kind, { refresh: true }),
     onSuccess: (fresh) => {
-      queryClient.setQueryData(queryKeys.cmsCatalogSources(kind, prefsKey), fresh);
+      queryClient.setQueryData(queryKeys.cmsCatalogSources(kind), fresh);
     },
   });
 }

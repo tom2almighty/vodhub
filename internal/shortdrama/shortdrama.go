@@ -220,6 +220,13 @@ func (s *Service) Browse(ctx context.Context, channel, genre string, page int) (
 	return val, err
 }
 
+// SetProxyClient hot-updates the optional fallback proxy HTTP client.
+func (s *Service) SetProxyClient(client *http.Client) {
+	s.mu.Lock()
+	s.proxyClient = client
+	s.mu.Unlock()
+}
+
 func (s *Service) fetchAndParse(ctx context.Context, targetURL string, spec ChannelSpec, genre string, page int) (ListResult, error) {
 	tryFetch := func(client *http.Client) (ListResult, error) {
 		rawHTML, err := s.requestHTML(ctx, client, targetURL)
@@ -233,8 +240,11 @@ func (s *Service) fetchAndParse(ctx context.Context, targetURL string, spec Chan
 	}
 
 	res, err := tryFetch(s.directClient)
-	if err != nil && s.proxyClient != nil && ctx.Err() == nil {
-		if proxied, proxyErr := tryFetch(s.proxyClient); proxyErr == nil {
+	s.mu.Lock()
+	proxyClient := s.proxyClient
+	s.mu.Unlock()
+	if err != nil && proxyClient != nil && ctx.Err() == nil {
+		if proxied, proxyErr := tryFetch(proxyClient); proxyErr == nil {
 			return proxied, nil
 		}
 	}

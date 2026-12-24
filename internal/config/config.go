@@ -11,75 +11,40 @@ import (
 )
 
 const (
-	defaultPort              = 3000
-	defaultSiteName          = "vodhub"
-	defaultAuthTokenTTLSec   = 7 * 24 * 60 * 60
-	defaultSearchConcurrency = 5
-	maxSearchConcurrency     = 20
-	defaultSearchTimeoutSec  = 15
+	defaultPort            = 3000
+	defaultAuthTokenTTLSec = 7 * 24 * 60 * 60
 )
 
-// Config holds all runtime settings loaded from environment variables (and optional .env).
+// Config holds bootstrap and security settings loaded from environment variables (and optional .env).
+// Runtime site, access password, search, proxy, and playlist settings live in DATA_DIR/settings.json.
 type Config struct {
-	Port                   int
-	SiteName               string
-	Announcement           string
-	AnnouncementTitle      string
-	AdminPassword          string
-	AccessPassword         string
-	AuthSecret             string
-	AuthTokenTTL           time.Duration
-	DataDir                string
-	SourcesURL             string
-	SourcesJSON            string
-	SearchConcurrency      int
-	SearchTimeout          time.Duration
-	UpstreamProxy          string
-	ImageProxyAllowedHosts []string
+	Port          int
+	AdminPassword string
+	AuthSecret    string
+	AuthTokenTTL  time.Duration
+	DataDir       string
+	SourcesURL    string
+	SourcesJSON   string
 }
 
 // Load reads an optional local .env file (without overriding existing env vars)
-// and builds the validated Config.
+// and builds the validated bootstrap Config.
 func Load() Config {
 	loadDotEnv(".env")
-
-	concurrency := min(max(envInt("SEARCH_CONCURRENCY", defaultSearchConcurrency), 1), maxSearchConcurrency)
-
-	hosts := []string{"doubanio.com", "douban.com"}
-	if extra := envStr("IMAGE_PROXY_ALLOWED_HOSTS"); extra != "" {
-		for item := range strings.SplitSeq(extra, ",") {
-			if h := strings.ToLower(strings.TrimSpace(item)); h != "" {
-				hosts = append(hosts, h)
-			}
-		}
-	}
 
 	dataDir := envStr("DATA_DIR")
 	if dataDir == "" {
 		dataDir = filepath.Join(".", "data")
 	}
 
-	siteName := envStr("SITE_NAME")
-	if siteName == "" {
-		siteName = defaultSiteName
-	}
-
 	return Config{
-		Port:                   envInt("PORT", defaultPort),
-		SiteName:               siteName,
-		Announcement:           envStr("SITE_ANNOUNCEMENT"),
-		AnnouncementTitle:      envStr("SITE_ANNOUNCEMENT_TITLE"),
-		AdminPassword:          envStr("ADMIN_PASSWORD"),
-		AccessPassword:         envStr("ACCESS_PASSWORD"),
-		AuthSecret:             envStr("AUTH_SECRET"),
-		AuthTokenTTL:           time.Duration(envInt("AUTH_TOKEN_TTL", defaultAuthTokenTTLSec)) * time.Second,
-		DataDir:                dataDir,
-		SourcesURL:             envStr("SOURCES_URL"),
-		SourcesJSON:            envStr("SOURCES_JSON"),
-		SearchConcurrency:      concurrency,
-		SearchTimeout:          time.Duration(envInt("SEARCH_TIMEOUT_SECONDS", defaultSearchTimeoutSec)) * time.Second,
-		UpstreamProxy:          envStr("UPSTREAM_PROXY"),
-		ImageProxyAllowedHosts: hosts,
+		Port:          envInt("PORT", defaultPort),
+		AdminPassword: envStr("ADMIN_PASSWORD"),
+		AuthSecret:    envStr("AUTH_SECRET"),
+		AuthTokenTTL:  time.Duration(envInt("AUTH_TOKEN_TTL", defaultAuthTokenTTLSec)) * time.Second,
+		DataDir:       dataDir,
+		SourcesURL:    envStr("SOURCES_URL"),
+		SourcesJSON:   envStr("SOURCES_JSON"),
 	}
 }
 

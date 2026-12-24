@@ -49,6 +49,32 @@ func (s *Server) handleDoubanCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, data)
 }
 
+func (s *Server) handleListPlaylists(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": s.settings.Get().Playlists,
+	})
+}
+
+func (s *Server) handlePlaylistItems(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	pl, ok := s.settings.FindPlaylist(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "PLAYLIST_NOT_FOUND", "片单不存在")
+		return
+	}
+	start, _ := strconv.Atoi(r.URL.Query().Get("start"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+
+	data, err := s.douban.FetchPlaylist(r.Context(), pl, start, limit)
+	if err != nil {
+		s.logger.Error("douban playlist failed", "id", id, "sourceType", pl.SourceType, "targetId", pl.TargetID, "error", err)
+		writeError(w, http.StatusBadGateway, "DOUBAN_ERROR", "获取片单内容失败，请稍后重试")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=1800, s-maxage=1800")
+	writeJSON(w, http.StatusOK, data)
+}
+
 func (s *Server) handleShortDramaChannels(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=86400, s-maxage=86400")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -96,11 +122,7 @@ func (s *Server) handleCMSCatalogSources(w http.ResponseWriter, r *http.Request)
 	refreshRaw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("refresh")))
 	forceRefresh := refreshRaw == "1" || refreshRaw == "true"
 
-	active := s.selectActiveSources(
-		parseIDSet(r.URL.Query().Get("exclude")),
-		parseIDSet(r.URL.Query().Get("include")),
-	)
-	discovered := s.cms.DiscoverCatalogSources(r.Context(), active, kind, forceRefresh)
+	discovered := s.cms.DiscoverCatalogSources(r.Context(), s.selectActiveSources(), kind, forceRefresh)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sources": discovered,
 	})
@@ -135,11 +157,7 @@ func (s *Server) handleCMSCatalogItems(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCMSShortDramaSources(w http.ResponseWriter, r *http.Request) {
 	refreshRaw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("refresh")))
 	forceRefresh := refreshRaw == "1" || refreshRaw == "true"
-	active := s.selectActiveSources(
-		parseIDSet(r.URL.Query().Get("exclude")),
-		parseIDSet(r.URL.Query().Get("include")),
-	)
-	discovered := s.cms.DiscoverCatalogSources(r.Context(), active, "short", forceRefresh)
+	discovered := s.cms.DiscoverCatalogSources(r.Context(), s.selectActiveSources(), "short", forceRefresh)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sources": discovered,
 	})

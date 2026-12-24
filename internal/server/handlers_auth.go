@@ -12,11 +12,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleSiteConfig(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
+	settings := s.settings.Get()
+	w.Header().Set("Cache-Control", "public, max-age=60, s-maxage=60")
 	writeJSON(w, http.StatusOK, map[string]string{
-		"siteName":          s.cfg.SiteName,
-		"announcement":      s.cfg.Announcement,
-		"announcementTitle": s.cfg.AnnouncementTitle,
+		"siteName":          settings.SiteName,
+		"announcement":      settings.Announcement,
+		"announcementTitle": settings.AnnouncementTitle,
 	})
 }
 

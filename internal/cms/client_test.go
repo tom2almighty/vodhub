@@ -18,6 +18,51 @@ func TestParsePlayURLPrefersM3U8(t *testing.T) {
 	}
 }
 
+func TestParseDirectPlayLinesFiltersIframePages(t *testing.T) {
+	raw := strings.Join([]string{
+		"第1集$https://share.example/share/abc123",
+		"第1集$https://mp4.example/v/ep1.mp4#第2集$https://mp4.example/v/ep2.mp4",
+		"第1集$https://player.example/index.html?url=https://x.example/1.m3u8",
+		"第1集$https://hls.example/1/index.m3u8",
+	}, "$$$")
+	from := "iframe$$$directmp4$$$wrapped$$$lzm3u8"
+
+	lines := ParseDirectPlayLines(raw, from)
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 direct lines, got %d: %+v", len(lines), lines)
+	}
+	if lines[0].PlayFrom != "lzm3u8" || lines[0].StreamType != "hls" {
+		t.Fatalf("expected HLS first, got %+v", lines[0])
+	}
+	if lines[1].PlayFrom != "directmp4" || lines[1].StreamType != "mp4" || len(lines[1].Episodes) != 2 {
+		t.Fatalf("expected MP4 second, got %+v", lines[1])
+	}
+
+	if onlyShare := ParsePlayURLString("第1集$https://cdn.example/share/xyz", "liangzi"); onlyShare != 0 {
+		t.Fatalf("expected share page rejected, got %d episodes", onlyShare)
+	}
+}
+
+func ParsePlayURLString(raw, from string) int {
+	urls, _ := ParsePlayURL(raw, from)
+	return len(urls)
+}
+
+func TestApplySettingsUpdatesProxyAndConcurrency(t *testing.T) {
+	c := NewClient(2, 5*defaultSourceTimeout, "")
+	if c.HasUpstreamProxy() {
+		t.Fatal("expected proxy disabled initially")
+	}
+	c.ApplySettings(8, 3*defaultSourceTimeout, "http://127.0.0.1:7890")
+	if !c.HasUpstreamProxy() || c.getConcurrency() != 8 {
+		t.Fatalf("expected proxy enabled and concurrency=8, got proxy=%v conc=%d", c.HasUpstreamProxy(), c.getConcurrency())
+	}
+	c.ApplySettings(4, 2*defaultSourceTimeout, "")
+	if c.HasUpstreamProxy() || c.getConcurrency() != 4 {
+		t.Fatalf("expected proxy disabled and concurrency=4, got proxy=%v conc=%d", c.HasUpstreamProxy(), c.getConcurrency())
+	}
+}
+
 func TestRelevanceScoringAndFiltering(t *testing.T) {
 	items := []SearchResult{
 		{ID: "1", Title: "无关电影"},

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,12 +29,24 @@ var (
 // ImageProxy serves allowed remote poster images with SSRF protection (host
 // allowlist, DNS-resolved IP filtering, post-redirect re-validation, and 8 MB cap).
 type ImageProxy struct {
+	mu           sync.RWMutex
 	allowedHosts []string
 	client       *http.Client
 }
 
+func buildAllowedHosts(extra []string) []string {
+	hosts := []string{"doubanio.com", "douban.com"}
+	for _, h := range extra {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h != "" && !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	return hosts
+}
+
 func NewImageProxy(allowedHosts []string) *ImageProxy {
-	p := &ImageProxy{allowedHosts: allowedHosts}
+	p := &ImageProxy{allowedHosts: buildAllowedHosts(allowedHosts)}
 	dialer := &net.Dialer{Timeout: 6 * time.Second, KeepAlive: 30 * time.Second}
 
 	transport := &http.Transport{
@@ -162,12 +175,22 @@ func (p *ImageProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
+// SetAllowedHosts hot-updates extra image proxy hosts while always keeping Douban domains allowed.
+func (p *ImageProxy) SetAllowedHosts(extra []string) {
+	p.mu.Lock()
+	p.allowedHosts = buildAllowedHosts(extra)
+	p.mu.Unlock()
+}
+
 func (p *ImageProxy) isAllowedURL(u *url.URL) bool {
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	host := u.Hostname()
-	if !hostMatches(host, p.allowedHosts) {
+	p.mu.RLock()
+	allowed := p.allowedHosts
+	p.mu.RUnlock()
+	if !hostMatches(host, allowed) {
 		return false
 	}
 	if ip, err := netip.ParseAddr(host); err == nil && isBlockedIP(ip) {

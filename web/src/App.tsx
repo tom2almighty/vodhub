@@ -25,10 +25,11 @@ import { queryClient } from '@/lib/query';
 
 const HomePage = lazy(() => import('@/pages/HomePage'));
 const ChannelPage = lazy(() => import('@/pages/ChannelPage'));
+const PlaylistsPage = lazy(() => import('@/pages/PlaylistsPage'));
 const LibraryPage = lazy(() => import('@/pages/LibraryPage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const PlayPage = lazy(() => import('@/pages/PlayPage'));
-const SourcesPage = lazy(() => import('@/pages/SourcesPage'));
+const AdminPage = lazy(() => import('@/pages/AdminPage'));
 
 const VALID_CHANNEL_KINDS = new Set(['movie', 'tv', 'show', 'short']);
 
@@ -107,16 +108,17 @@ function AnimatedRoutes() {
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/browse/:kind" element={<ChannelPage />} />
+          <Route path="/playlists" element={<PlaylistsPage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/douban" element={<LegacyDoubanRedirect />} />
           <Route path="/search" element={<LegacySearchRedirect />} />
           <Route path="/history" element={<LegacyHistoryRedirect />} />
           <Route path="/play" element={<PlayPage />} />
           <Route
-            path="/sources"
+            path="/admin"
             element={
               <AdminRoute>
-                <SourcesPage />
+                <AdminPage />
               </AdminRoute>
             }
           />

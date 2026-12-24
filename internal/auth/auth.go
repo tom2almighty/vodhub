@@ -28,6 +28,7 @@ type tokenPayload struct {
 
 // Service handles password verification, HMAC-SHA256 token issuance, and login rate limiting.
 type Service struct {
+	mu             sync.RWMutex
 	adminPassword  string
 	accessPassword string
 	secret         []byte
@@ -45,6 +46,13 @@ func NewService(adminPassword, accessPassword, secret string, ttl time.Duration)
 	}
 }
 
+// SetAccessPassword hot-updates the optional shared viewer password.
+func (s *Service) SetAccessPassword(password string) {
+	s.mu.Lock()
+	s.accessPassword = strings.TrimSpace(password)
+	s.mu.Unlock()
+}
+
 func (s *Service) Configured() bool {
 	return s.adminPassword != "" && len(s.secret) > 0
 }
@@ -53,7 +61,10 @@ func (s *Service) ResolveRole(password string) (Role, bool) {
 	if s.adminPassword != "" && constantTimeEqual(password, s.adminPassword) {
 		return RoleAdmin, true
 	}
-	if s.accessPassword != "" && constantTimeEqual(password, s.accessPassword) {
+	s.mu.RLock()
+	accessPwd := s.accessPassword
+	s.mu.RUnlock()
+	if accessPwd != "" && constantTimeEqual(password, accessPwd) {
 		return RoleViewer, true
 	}
 	return "", false

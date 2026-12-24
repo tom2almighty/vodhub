@@ -8,15 +8,9 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      - SITE_NAME=VODHUB
       - ADMIN_PASSWORD=your_admin_password
-      # 可选：普通访问密码（只读用户权限，不可修改后台视频源，个人偏好与历史保存在各自浏览器）
-      # - ACCESS_PASSWORD=your_viewer_password
       - AUTH_SECRET=change_me_to_a_long_random_string
       - DATA_DIR=/app/data
-      - SEARCH_CONCURRENCY=10
       - AUTH_TOKEN_TTL=604800
-      # 可选：仅用于勾选了「API 走代理」的视频源元数据请求（绝不代理视频播放流量）
-      # - UPSTREAM_PROXY=http://127.0.0.1:7890
-      # 首次启动可选初始化种子源（之后全部在 /sources 页面管理）
+      # 首次启动可选初始化种子源（站点名、公告、访客密码、并发、代理与片单均在 /admin 页面管理）
       # - SOURCES_URL=https://example.com/sources.json

@@ -34,6 +34,19 @@ var (
 	validIDPattern = regexp.MustCompile(`^[\w-]+$`)
 )
 
+// Episode is a single playable episode within a direct-stream PlayLine.
+type Episode struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// PlayLine is a normalized direct-stream playback line (HLS or MP4) suitable for Video.js.
+type PlayLine struct {
+	PlayFrom   string    `json:"play_from"`
+	StreamType string    `json:"stream_type"`
+	Episodes   []Episode `json:"episodes"`
+}
+
 // SearchResult is the normalized video item returned by search and detail APIs.
 type SearchResult struct {
 	ID             string   `json:"id"`
@@ -101,6 +114,7 @@ type rawCMSItem struct {
 // Client queries MacCMS JSON APIs concurrently with per-source proxy opt-in.
 // Video playback streams are never proxied — only lightweight API metadata requests.
 type Client struct {
+	cfgMu         sync.RWMutex
 	directClient  *http.Client
 	proxyClient   *http.Client
 	hasProxy      bool
@@ -143,7 +157,26 @@ func NewClient(concurrency int, searchTimeout time.Duration, upstreamProxy strin
 	return c
 }
 
+// ApplySettings hot-updates search concurrency, search timeout, and the optional upstream API proxy client.
+func (c *Client) ApplySettings(concurrency int, searchTimeout time.Duration, upstreamProxy string) {
+	var proxyClient *http.Client
+	hasProxy := false
+	if proxyTransport, ok := buildProxyTransport(upstreamProxy); ok {
+		proxyClient = &http.Client{Transport: proxyTransport}
+		hasProxy = true
+	}
+
+	c.cfgMu.Lock()
+	c.concurrency = max(1, concurrency)
+	c.searchTimeout = searchTimeout
+	c.proxyClient = proxyClient
+	c.hasProxy = hasProxy
+	c.cfgMu.Unlock()
+}
+
 func (c *Client) HasUpstreamProxy() bool {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
 	return c.hasProxy
 }
 
@@ -152,14 +185,31 @@ func (c *Client) DirectHTTPClient() *http.Client {
 }
 
 func (c *Client) ProxyHTTPClient() *http.Client {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
 	return c.proxyClient
 }
 
 func (c *Client) HTTPClient(useProxy bool) *http.Client {
-	if useProxy && c.proxyClient != nil {
-		return c.proxyClient
+	c.cfgMu.RLock()
+	pc := c.proxyClient
+	c.cfgMu.RUnlock()
+	if useProxy && pc != nil {
+		return pc
 	}
 	return c.directClient
+}
+
+func (c *Client) getConcurrency() int {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return max(1, c.concurrency)
+}
+
+func (c *Client) getSearchTimeout() time.Duration {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.searchTimeout
 }
 
 func (c *Client) clientFor(src store.VideoSource) *http.Client {
@@ -249,60 +299,138 @@ func NormalizeYear(raw string) string {
 	return "unknown"
 }
 
-// ParsePlayURL parses MacCMS `vod_play_url` (`$$$` groups, `#` episodes, `$` name/url),
-// preferring m3u8 lines and falling back to the last playable line.
-func ParsePlayURL(vodPlayURL, vodPlayFrom string) (urls []string, names []string) {
+// classifyDirectStream checks whether playURL is a direct playable media stream
+// (HLS or MP4/WebM) suitable for Video.js, rejecting iframe/share web pages.
+func classifyDirectStream(playURL, playFrom string) (string, bool) {
+	lowerURL := strings.ToLower(strings.TrimSpace(playURL))
+	if !strings.HasPrefix(lowerURL, "http://") && !strings.HasPrefix(lowerURL, "https://") {
+		return "", false
+	}
+	u, err := url.Parse(playURL)
+	if err != nil || u.Host == "" {
+		return "", false
+	}
+	lowerPath := strings.ToLower(u.Path)
+	lowerQuery := strings.ToLower(u.RawQuery)
+
+	if strings.Contains(lowerPath, ".m3u8") {
+		return "hls", true
+	}
+	for _, ext := range []string{".mp4", ".webm", ".m4v", ".mov", ".mkv"} {
+		if strings.HasSuffix(lowerPath, ext) {
+			return "mp4", true
+		}
+	}
+
+	if strings.Contains(lowerPath, "/share/") ||
+		strings.HasSuffix(lowerPath, ".html") ||
+		strings.HasSuffix(lowerPath, ".htm") ||
+		strings.HasSuffix(lowerPath, ".php") ||
+		strings.Contains(lowerQuery, "url=http") {
+		return "", false
+	}
+
+	lowerFrom := strings.ToLower(strings.TrimSpace(playFrom))
+	if strings.Contains(lowerFrom, "m3u8") || strings.Contains(lowerFrom, "hls") {
+		return "hls", true
+	}
+	return "", false
+}
+
+// ParseDirectPlayLines parses MacCMS `vod_play_url` / `vod_play_from` and returns only
+// direct playable lines (HLS first, then MP4), discarding webpage/iframe share lines.
+func ParseDirectPlayLines(vodPlayURL, vodPlayFrom string) []PlayLine {
 	if strings.TrimSpace(vodPlayURL) == "" {
-		return []string{}, []string{}
+		return nil
 	}
 
 	playSources := strings.Split(vodPlayURL, "$$$")
 	playFroms := strings.Split(vodPlayFrom, "$$$")
+	lines := make([]PlayLine, 0, len(playSources))
 
-	chosen := -1
-	for i, from := range playFroms {
-		if i < len(playSources) && strings.Contains(strings.ToLower(from), "m3u8") {
-			chosen = i
-			break
+	for i, group := range playSources {
+		if strings.TrimSpace(group) == "" {
+			continue
 		}
-	}
-	if chosen == -1 {
-		// Fall back to any group containing .m3u8 URLs, else the last group.
-		for i, grp := range playSources {
-			if strings.Contains(strings.ToLower(grp), ".m3u8") {
-				chosen = i
-				break
+		from := ""
+		if i < len(playFroms) {
+			from = strings.TrimSpace(playFroms[i])
+		}
+		if from == "" {
+			from = fmt.Sprintf("line-%d", i+1)
+		}
+
+		episodesRaw := strings.Split(group, "#")
+		episodes := make([]Episode, 0, len(episodesRaw))
+		hlsCount := 0
+		for idx, ep := range episodesRaw {
+			ep = strings.TrimSpace(ep)
+			if ep == "" {
+				continue
 			}
+			var title, playURL string
+			if before, after, ok := strings.Cut(ep, "$"); ok {
+				title = strings.TrimSpace(before)
+				playURL = strings.TrimSpace(after)
+			} else {
+				playURL = ep
+			}
+			streamType, ok := classifyDirectStream(playURL, from)
+			if !ok {
+				continue
+			}
+			if title == "" {
+				title = fmt.Sprintf("第%d集", idx+1)
+			}
+			if streamType == "hls" {
+				hlsCount++
+			}
+			episodes = append(episodes, Episode{Name: title, URL: playURL})
 		}
-	}
-	if chosen == -1 {
-		chosen = len(playSources) - 1
-	}
-
-	episodes := strings.Split(playSources[chosen], "#")
-	urls = make([]string, 0, len(episodes))
-	names = make([]string, 0, len(episodes))
-
-	for idx, ep := range episodes {
-		ep = strings.TrimSpace(ep)
-		if ep == "" {
+		if len(episodes) == 0 {
 			continue
 		}
-		var title, playURL string
-		if before, after, ok := strings.Cut(ep, "$"); ok {
-			title = strings.TrimSpace(before)
-			playURL = strings.TrimSpace(after)
-		} else {
-			playURL = ep
+		lineType := "mp4"
+		if hlsCount > 0 {
+			lineType = "hls"
 		}
-		if !strings.HasPrefix(playURL, "http://") && !strings.HasPrefix(playURL, "https://") {
-			continue
+		lines = append(lines, PlayLine{
+			PlayFrom:   from,
+			StreamType: lineType,
+			Episodes:   episodes,
+		})
+	}
+
+	if len(lines) <= 1 {
+		return lines
+	}
+	ordered := make([]PlayLine, 0, len(lines))
+	for _, l := range lines {
+		if l.StreamType == "hls" {
+			ordered = append(ordered, l)
 		}
-		if title == "" {
-			title = fmt.Sprintf("第%d集", idx+1)
+	}
+	for _, l := range lines {
+		if l.StreamType != "hls" {
+			ordered = append(ordered, l)
 		}
-		urls = append(urls, playURL)
-		names = append(names, title)
+	}
+	return ordered
+}
+
+// ParsePlayURL parses MacCMS `vod_play_url` (`$$$` groups, `#` episodes, `$` name/url),
+// preferring direct HLS/MP4 lines suitable for Video.js and dropping iframe share pages.
+func ParsePlayURL(vodPlayURL, vodPlayFrom string) (urls []string, names []string) {
+	lines := ParseDirectPlayLines(vodPlayURL, vodPlayFrom)
+	if len(lines) == 0 {
+		return []string{}, []string{}
+	}
+	chosen := lines[0]
+	urls = make([]string, len(chosen.Episodes))
+	names = make([]string, len(chosen.Episodes))
+	for i, ep := range chosen.Episodes {
+		urls[i] = ep.URL
+		names[i] = ep.Name
 	}
 	return urls, names
 }
@@ -455,12 +583,12 @@ func (c *Client) AggregatedSearchStream(
 
 	searchCtx := ctx
 	var cancel context.CancelFunc
-	if c.searchTimeout > 0 {
-		searchCtx, cancel = context.WithTimeout(ctx, c.searchTimeout)
+	if st := c.getSearchTimeout(); st > 0 {
+		searchCtx, cancel = context.WithTimeout(ctx, st)
 		defer cancel()
 	}
 
-	sem := make(chan struct{}, c.concurrency)
+	sem := make(chan struct{}, c.getConcurrency())
 	var (
 		wg        sync.WaitGroup
 		cbMu      sync.Mutex

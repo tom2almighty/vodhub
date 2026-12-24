@@ -11,7 +11,6 @@ import (
 
 const (
 	maxQueryRunes = 100
-	maxSourceIDs  = 500
 	maxCandidates = 50
 )
 
@@ -24,46 +23,11 @@ func readSearchQuery(r *http.Request) string {
 	return q
 }
 
-func parseIDSet(raw string) map[string]struct{} {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	parts := strings.Split(raw, ",")
-	if len(parts) > maxSourceIDs {
-		parts = parts[:maxSourceIDs]
-	}
-	set := make(map[string]struct{}, len(parts))
-	for _, p := range parts {
-		if id := strings.TrimSpace(p); id != "" {
-			set[id] = struct{}{}
-		}
-	}
-	return set
-}
-
-func sliceToIDSet(list []string) map[string]struct{} {
-	if len(list) == 0 {
-		return nil
-	}
-	if len(list) > maxSourceIDs {
-		list = list[:maxSourceIDs]
-	}
-	set := make(map[string]struct{}, len(list))
-	for _, p := range list {
-		if id := strings.TrimSpace(p); id != "" {
-			set[id] = struct{}{}
-		}
-	}
-	return set
-}
-
-func (s *Server) selectActiveSources(excluded, included map[string]struct{}) []store.VideoSource {
+func (s *Server) selectActiveSources() []store.VideoSource {
 	all := s.store.List()
 	active := make([]store.VideoSource, 0, len(all))
 	for _, src := range all {
-		_, isEx := excluded[src.ID]
-		_, isIn := included[src.ID]
-		if (src.Enabled || isIn) && !isEx {
+		if src.Enabled {
 			active = append(active, src)
 		}
 	}
@@ -77,10 +41,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sources := s.selectActiveSources(
-		parseIDSet(r.URL.Query().Get("exclude")),
-		parseIDSet(r.URL.Query().Get("include")),
-	)
+	sources := s.selectActiveSources()
 	items := s.cms.AggregatedSearch(r.Context(), query, sources)
 	if items == nil {
 		items = []cms.SearchResult{}
@@ -99,10 +60,7 @@ func (s *Server) handleSearchStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sources := s.selectActiveSources(
-		parseIDSet(r.URL.Query().Get("exclude")),
-		parseIDSet(r.URL.Query().Get("include")),
-	)
+	sources := s.selectActiveSources()
 
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -193,8 +151,6 @@ func (s *Server) handlePlaySession(w http.ResponseWriter, r *http.Request) {
 		PreferredID     string             `json:"preferredId"`
 		Candidates      []cms.SearchResult `json:"candidates"`
 		Keyword         string             `json:"keyword"`
-		ExcludedSources []string           `json:"excludedSources"`
-		IncludedSources []string           `json:"includedSources"`
 	}
 	if err := decodeJSONBody(r, 256*1024, &payload); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", "请求体格式无效")
@@ -254,11 +210,7 @@ func (s *Server) handlePlaySession(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "MISSING_KEYWORD", "缺少搜索关键词")
 			return
 		}
-		sources := s.selectActiveSources(
-			sliceToIDSet(payload.ExcludedSources),
-			sliceToIDSet(payload.IncludedSources),
-		)
-		candidates = s.cms.AggregatedSearch(r.Context(), kw, sources)
+		candidates = s.cms.AggregatedSearch(r.Context(), kw, s.selectActiveSources())
 		if len(candidates) == 0 {
 			writeError(w, http.StatusBadRequest, "NO_MATCH", "未找到匹配播放源")
 			return

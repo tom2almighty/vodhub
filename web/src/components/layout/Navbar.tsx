@@ -1,7 +1,6 @@
 import { Clock, LogOut, Search, Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { SourcePickerSheet } from '@/components/SourcePickerSheet';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
@@ -51,7 +50,6 @@ export function Navbar() {
   const { openSearch } = useSearchDialog();
   const { open: historyOpen, openHistory } = useHistoryDialog();
   const [scrolled, setScrolled] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 40);
@@ -60,7 +58,7 @@ export function Navbar() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const onSourcesPage = location.pathname === '/sources';
+  const onAdminPage = location.pathname === '/admin';
   const searchShortcut =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
       ? '⌘K'
@@ -119,30 +117,18 @@ export function Navbar() {
             <Clock className="h-4 w-4" />
             <span className="hidden text-sm xl:inline">历史</span>
           </Button>
-          {isAdmin ? (
+          {isAdmin && (
             <Button
-              variant={onSourcesPage ? 'secondary' : 'ghost'}
+              variant={onAdminPage ? 'secondary' : 'ghost'}
               size="sm"
               nativeButton={false}
-              render={<Link to="/sources" />}
+              render={<Link to="/admin" />}
               className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
-              aria-label="视频源管理"
-              title="视频源管理"
+              aria-label="管理后台"
+              title="管理后台"
             >
               <Settings2 className="h-4 w-4" />
-              <span className="hidden text-sm xl:inline">视频源</span>
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-9 gap-1.5 px-2 text-muted-foreground hover:text-foreground sm:px-2.5"
-              aria-label="视频源开关"
-              title="视频源开关"
-              onClick={() => setPickerOpen(true)}
-            >
-              <Settings2 className="h-4 w-4" />
-              <span className="hidden text-sm xl:inline">视频源</span>
+              <span className="hidden text-sm xl:inline">管理</span>
             </Button>
           )}
           <ThemeToggle />
@@ -159,7 +145,6 @@ export function Navbar() {
           </Button>
         </div>
       </div>
-      {!isAdmin && <SourcePickerSheet open={pickerOpen} onOpenChange={setPickerOpen} />}
     </nav>
   );
 }

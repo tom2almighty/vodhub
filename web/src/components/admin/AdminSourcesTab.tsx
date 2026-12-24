@@ -103,7 +103,7 @@ const EMPTY_FORM: SourceFormState = {
   proxy: false,
 };
 
-export default function SourcesPage() {
+export function AdminSourcesTab() {
   const { data, isLoading, isError, refetch } = useAdminSources();
   const [sources, setSources] = useState<VideoSource[]>([]);
   const [subscriptions, setSubscriptions] = useState<SourceSubscription[]>([]);
@@ -555,15 +555,12 @@ export default function SourcesPage() {
   };
 
   return (
-    <div className="app-page space-y-5">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight md:text-2xl">视频源管理</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            拖拽调整列表顺序，搜索结果按独立权重优先、同权重按顺序兜底。
-          </p>
-        </div>
+        <p className="text-sm text-muted-foreground">
+          拖拽调整列表顺序，搜索结果按独立权重优先、同权重按顺序兜底。
+        </p>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
@@ -918,8 +915,8 @@ export default function SourcesPage() {
                         className="flex items-center justify-between rounded-md border border-border px-3 py-2"
                         title={
                           data?.hasUpstreamProxy
-                            ? '仅搜索与详情 API 请求走 UPSTREAM_PROXY，视频播放仍由浏览器直连'
-                            : '需在环境变量配置 UPSTREAM_PROXY 后生效'
+                            ? '仅搜索与详情 API 请求走上游代理，视频播放仍由浏览器直连'
+                            : '需在「系统设置」中配置上游 API 代理地址后生效'
                         }
                       >
                         <Label htmlFor="add-proxy" className="cursor-pointer text-sm">
@@ -997,8 +994,8 @@ export default function SourcesPage() {
                     className="flex items-center justify-between rounded-md border border-border px-3 py-2"
                     title={
                       data?.hasUpstreamProxy
-                        ? '拉取此外部配置链接时走 UPSTREAM_PROXY'
-                        : '需在环境变量配置 UPSTREAM_PROXY 后生效'
+                        ? '拉取此外部配置链接时走上游代理'
+                        : '需在「系统设置」中配置上游 API 代理地址后生效'
                     }
                   >
                     <Label htmlFor="sync-proxy" className="cursor-pointer text-sm">
@@ -1259,8 +1256,8 @@ export default function SourcesPage() {
                 className="flex items-center justify-between rounded-md border border-border px-3 py-2"
                 title={
                   data?.hasUpstreamProxy
-                    ? '仅搜索与详情 API 请求走 UPSTREAM_PROXY，视频播放仍由浏览器直连'
-                    : '需在环境变量配置 UPSTREAM_PROXY 后生效'
+                    ? '仅搜索与详情 API 请求走上游代理，视频播放仍由浏览器直连'
+                    : '需在「系统设置」中配置上游 API 代理地址后生效'
                 }
               >
                 <Label htmlFor="edit-proxy" className="cursor-pointer text-sm">

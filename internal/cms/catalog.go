@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	catalogCacheVersion = 1
+	catalogCacheVersion = 2
 	classCacheTTL       = 24 * time.Hour
 	maxClassCacheSize   = 200
 	pageCacheTTL        = 5 * time.Minute
@@ -30,50 +30,7 @@ const (
 	maxCatalogPage      = 200
 )
 
-var (
-	noiseKeywords = []string{
-		"伦理", "福利", "里番", "理论", "情色", "写真", "擦边",
-		"解说", "预告", "体育", "足球", "篮球", "台球", "赛事", "资讯", "明星",
-	}
-	shortDramaCoreKeywords = []string{"短剧", "爽剧", "微剧", "漫剧"}
-	shortDramaGenreHints   = []string{
-		"短剧", "爽剧", "微剧", "漫剧",
-		"女频", "男频", "逆袭", "反转", "甜宠", "战神",
-		"年代穿越", "穿越年代", "古装仙侠", "现代都市", "言情总裁", "重生民国", "脑洞悬疑",
-		"萌宝", "神豪", "霸总", "重生",
-	}
-	showKeywords = []string{
-		"综艺", "晚会", "真人秀", "脱口秀", "演唱会",
-	}
-	movieOverrideKeywords = []string{
-		"动画片", "动画电影", "动漫电影", "纪录电影",
-	}
-	animeKeywords = []string{
-		"动漫", "动画", "番剧", "国漫", "日漫",
-		"中国动漫", "日本动漫", "国产动漫", "日韩动漫", "欧美动漫", "港台动漫", "海外动漫",
-	}
-	docKeywords = []string{
-		"纪录片", "记录片",
-	}
-	tvDramaKeywords = []string{
-		"连续剧", "电视剧", "剧集", "国产剧", "大陆剧", "内地剧",
-		"港剧", "台剧", "港台剧", "港澳剧", "香港剧", "台湾剧",
-		"韩剧", "日剧", "日韩剧", "欧美剧", "美剧", "英剧", "泰剧", "海外剧",
-	}
-	tvKeywords = []string{
-		"连续剧", "电视剧", "剧集", "国产剧", "大陆剧", "内地剧",
-		"港剧", "台剧", "港台剧", "港澳剧", "香港剧", "台湾剧",
-		"韩剧", "日剧", "日韩剧", "欧美剧", "美剧", "英剧", "泰剧", "海外剧",
-		"动漫", "动画", "番剧", "国漫", "日漫", "欧美动漫", "港台动漫", "海外动漫", "中国动漫", "日本动漫",
-		"纪录片", "记录片",
-	}
-	movieKeywords = []string{
-		"电影", "动作片", "喜剧片", "爱情片", "科幻片", "恐怖片", "剧情片",
-		"战争片", "犯罪片", "奇幻片", "冒险片", "悬疑片", "惊悚片", "家庭片", "历史片", "短片",
-		"动画片", "动画电影", "动漫电影", "纪录电影", "灾难片", "武侠片", "古装片",
-		"4K电影", "蓝光", "邵氏",
-	}
-)
+var shortDramaCoreKeywords = []string{"短剧", "爽剧", "微剧", "漫剧"}
 
 type CatalogCategory struct {
 	ID   string `json:"id"`
@@ -139,12 +96,7 @@ type pageInflightCall struct {
 }
 
 func IsValidCatalogKind(kind string) bool {
-	switch kind {
-	case "all", "movie", "tv", "show", "short":
-		return true
-	default:
-		return false
-	}
+	return kind == "all" || kind == "short"
 }
 
 // LoadCatalogCache attaches a persistent snapshot file for MacCMS `?ac=list` category
@@ -262,82 +214,10 @@ func containsAny(s string, keywords []string) bool {
 	return false
 }
 
-func classifyCategory(name, parentName string) string {
-	if containsAny(name, noiseKeywords) || (parentName != "" && containsAny(parentName, noiseKeywords)) {
-		return ""
-	}
-	if containsAny(name, shortDramaCoreKeywords) || (parentName != "" && containsAny(parentName, shortDramaCoreKeywords)) {
-		return "short"
-	}
-	if containsAny(name, showKeywords) || (parentName != "" && containsAny(parentName, showKeywords)) {
-		return "show"
-	}
-	if containsAny(name, movieOverrideKeywords) {
-		return "movie"
-	}
-	if containsAny(name, tvKeywords) || (parentName != "" && containsAny(parentName, tvKeywords)) {
-		return "tv"
-	}
-	if containsAny(name, movieKeywords) || (parentName != "" && containsAny(parentName, movieKeywords)) {
-		return "movie"
-	}
-	return ""
-}
-
-var flatBucketSpecs = []struct {
-	key         string
-	defaultName string
-	shellNames  []string
-}{
-	{key: "movie", defaultName: "电影", shellNames: []string{"电影", "电影片"}},
-	{key: "tv", defaultName: "连续剧", shellNames: []string{"连续剧", "电视剧", "剧集"}},
-	{key: "show", defaultName: "综艺", shellNames: []string{"综艺", "综艺片"}},
-	{key: "anime", defaultName: "动漫", shellNames: []string{"动漫", "动漫片", "动画"}},
-	{key: "short", defaultName: "短剧", shellNames: []string{"短剧", "微短剧", "爽剧"}},
-	{key: "doc", defaultName: "纪录片", shellNames: nil},
-	{key: "other", defaultName: "其他", shellNames: nil},
-}
-
-func matchFlatShellBucket(name string) string {
-	trimmed := strings.TrimSpace(name)
-	for _, spec := range flatBucketSpecs {
-		for _, shell := range spec.shellNames {
-			if trimmed == shell {
-				return spec.key
-			}
-		}
-	}
-	return ""
-}
-
-func classifyFlatLeafBucket(name string, hasShortContext bool) string {
-	if containsAny(name, shortDramaCoreKeywords) || (hasShortContext && containsAny(name, shortDramaGenreHints)) {
-		return "short"
-	}
-	if containsAny(name, showKeywords) {
-		return "show"
-	}
-	if containsAny(name, movieOverrideKeywords) {
-		return "movie"
-	}
-	if containsAny(name, animeKeywords) {
-		return "anime"
-	}
-	if containsAny(name, tvDramaKeywords) {
-		return "tv"
-	}
-	if containsAny(name, movieKeywords) {
-		return "movie"
-	}
-	if containsAny(name, docKeywords) {
-		return "doc"
-	}
-	return "other"
-}
-
-// BuildCatalogGroups converts a MacCMS `?ac=list` category list into a two-level
-// group tree, pruning empty parent shells whose `type_id` returns no/garbage items
-// and heuristically grouping flat sources that omit `type_pid`.
+// BuildCatalogGroups converts a MacCMS `?ac=list` category list directly as returned by the source:
+// hierarchical sources (with valid `type_pid`) use the source's own parent/child grouping;
+// flat sources (without `type_pid`) are returned verbatim in a single "全部" group.
+// No keyword-based filtering or guessing is applied.
 func BuildCatalogGroups(sourceName string, all []CatalogCategory) (isDedicated bool, groups []CatalogGroup) {
 	seen := make(map[string]struct{}, len(all))
 	clean := make([]CatalogCategory, 0, len(all))
@@ -364,6 +244,8 @@ func BuildCatalogGroups(sourceName string, all []CatalogCategory) (isDedicated b
 		return false, nil
 	}
 
+	isDedicated = strings.Contains(sourceName, "短剧")
+
 	hasHierarchy := false
 	for _, cat := range clean {
 		if cat.PID != "" {
@@ -375,11 +257,11 @@ func BuildCatalogGroups(sourceName string, all []CatalogCategory) (isDedicated b
 	}
 
 	if hasHierarchy {
-		rawChildrenByPID := make(map[string][]CatalogCategory)
+		childrenByPID := make(map[string][]CatalogCategory)
 		for _, cat := range clean {
 			if cat.PID != "" {
 				if _, ok := byID[cat.PID]; ok {
-					rawChildrenByPID[cat.PID] = append(rawChildrenByPID[cat.PID], cat)
+					childrenByPID[cat.PID] = append(childrenByPID[cat.PID], cat)
 				}
 			}
 		}
@@ -391,112 +273,29 @@ func BuildCatalogGroups(sourceName string, all []CatalogCategory) (isDedicated b
 					continue
 				}
 			}
-			if containsAny(top.Name, noiseKeywords) {
+			children := childrenByPID[top.ID]
+			if len(children) > 0 {
+				out = append(out, CatalogGroup{
+					ID:         top.ID,
+					Name:       top.Name,
+					Categories: children,
+				})
 				continue
 			}
-			rawChildren := rawChildrenByPID[top.ID]
-			if len(rawChildren) > 0 {
-				validChildren := make([]CatalogCategory, 0, len(rawChildren))
-				for _, ch := range rawChildren {
-					if containsAny(ch.Name, noiseKeywords) {
-						continue
-					}
-					validChildren = append(validChildren, ch)
-				}
-				if len(validChildren) > 0 {
-					out = append(out, CatalogGroup{
-						ID:         top.ID,
-						Name:       top.Name,
-						Categories: validChildren,
-					})
-				}
-				continue
-			}
-			// True top-level leaf (no children in source), e.g. AI漫剧.
 			out = append(out, CatalogGroup{
 				ID:         top.ID,
 				Name:       top.Name,
 				Categories: []CatalogCategory{top},
 			})
 		}
-		return false, out
+		return isDedicated, out
 	}
 
-	// Flat list without type_pid.
-	nonNoise := make([]CatalogCategory, 0, len(clean))
-	hintMatches := 0
-	for _, cat := range clean {
-		if containsAny(cat.Name, noiseKeywords) {
-			continue
-		}
-		nonNoise = append(nonNoise, cat)
-		if containsAny(cat.Name, shortDramaGenreHints) {
-			hintMatches++
-		}
-	}
-	if len(nonNoise) == 0 {
-		return false, nil
-	}
-
-	dedicatedShort := strings.Contains(sourceName, "短剧") || hintMatches*2 >= len(nonNoise)
-	if dedicatedShort {
-		return true, []CatalogGroup{{
-			ID:         "short",
-			Name:       "短剧",
-			Categories: nonNoise,
-		}}
-	}
-
-	shells := make(map[string]*CatalogCategory)
-	leavesByBucket := make(map[string][]CatalogCategory)
-	shortHintCount := 0
-	nonShell := make([]CatalogCategory, 0, len(nonNoise))
-
-	for _, cat := range nonNoise {
-		if bucket := matchFlatShellBucket(cat.Name); bucket != "" {
-			if _, exists := shells[bucket]; !exists {
-				c := cat
-				shells[bucket] = &c
-				continue
-			}
-		}
-		if containsAny(cat.Name, shortDramaGenreHints) {
-			shortHintCount++
-		}
-		nonShell = append(nonShell, cat)
-	}
-
-	hasShortContext := shells["short"] != nil || shortHintCount >= 3
-	for _, cat := range nonShell {
-		bucket := classifyFlatLeafBucket(cat.Name, hasShortContext)
-		leavesByBucket[bucket] = append(leavesByBucket[bucket], cat)
-	}
-
-	out := make([]CatalogGroup, 0, len(flatBucketSpecs))
-	for _, spec := range flatBucketSpecs {
-		leaves := leavesByBucket[spec.key]
-		shell := shells[spec.key]
-		if len(leaves) > 0 {
-			id := spec.key
-			name := spec.defaultName
-			if shell != nil {
-				id = shell.ID
-				name = shell.Name
-			}
-			out = append(out, CatalogGroup{
-				ID:         id,
-				Name:       name,
-				Categories: leaves,
-			})
-		} else if shell != nil {
-			out = append(out, CatalogGroup{
-				ID:         shell.ID,
-				Name:       shell.Name,
-				Categories: []CatalogCategory{*shell},
-			})
-		}
-	}
-	return false, out
+	return isDedicated, []CatalogGroup{{
+		ID:         "all",
+		Name:       "全部",
+		Categories: clean,
+	}}
 }
 
 func flattenCatalogGroups(groups []CatalogGroup) []CatalogCategory {
@@ -514,8 +313,8 @@ func flattenCatalogGroups(groups []CatalogGroup) []CatalogCategory {
 	return out
 }
 
-// FilterCatalogGroups returns the channel-filtered two-level category groups for `kind`
-// (`all`, `movie`, `tv`, `show`, `short`). Empty parent shells are pruned.
+// FilterCatalogGroups returns all source-native groups for `kind == "all"`,
+// or short-drama matching groups for `kind == "short"` (used only for HomePage fallback).
 func FilterCatalogGroups(kind, sourceName string, all []CatalogCategory) (isDedicated bool, groups []CatalogGroup) {
 	if !IsValidCatalogKind(kind) {
 		return false, nil
@@ -524,25 +323,15 @@ func FilterCatalogGroups(kind, sourceName string, all []CatalogCategory) (isDedi
 	if len(allGroups) == 0 {
 		return false, nil
 	}
-	if isDedicated {
-		if kind == "all" || kind == "short" {
-			return true, allGroups
-		}
-		return false, nil
-	}
-	if kind == "all" {
-		return false, allGroups
+	if kind == "all" || isDedicated {
+		return isDedicated, allGroups
 	}
 
 	filtered := make([]CatalogGroup, 0, len(allGroups))
 	for _, g := range allGroups {
 		matched := make([]CatalogCategory, 0, len(g.Categories))
 		for _, cat := range g.Categories {
-			parentName := g.Name
-			if cat.ID == g.ID && len(g.Categories) == 1 {
-				parentName = ""
-			}
-			if classifyCategory(cat.Name, parentName) == kind {
+			if containsAny(cat.Name, shortDramaCoreKeywords) || containsAny(g.Name, shortDramaCoreKeywords) {
 				matched = append(matched, cat)
 			}
 		}
@@ -560,13 +349,11 @@ func FilterCatalogGroups(kind, sourceName string, all []CatalogCategory) (isDedi
 	return false, filtered
 }
 
-// FilterCatalogCategories returns flattened leaf categories matching `kind`.
 func FilterCatalogCategories(kind, sourceName string, all []CatalogCategory) (isDedicated bool, matched []CatalogCategory) {
 	isDedicated, groups := FilterCatalogGroups(kind, sourceName, all)
 	return isDedicated, flattenCatalogGroups(groups)
 }
 
-// FilterShortDramaCategories preserves the short-drama helper on top of FilterCatalogCategories.
 func FilterShortDramaCategories(sourceName string, all []CatalogCategory) (isDedicated bool, matched []CatalogCategory) {
 	return FilterCatalogCategories("short", sourceName, all)
 }
@@ -691,7 +478,7 @@ func (c *Client) requestSourceCategories(ctx context.Context, src store.VideoSou
 }
 
 // DiscoverCatalogSources concurrently discovers active MacCMS sources with categories matching
-// `kind` (`movie`, `tv`, `show`, `short`). Dedicated short-drama sources sort first for `short`.
+// `kind` (`all` or `short`). Dedicated short-drama sources sort first for `short`.
 func (c *Client) DiscoverCatalogSources(ctx context.Context, sources []store.VideoSource, kind string, forceRefresh bool) []CatalogSource {
 	if !IsValidCatalogKind(kind) || len(sources) == 0 {
 		return []CatalogSource{}
@@ -701,7 +488,7 @@ func (c *Client) DiscoverCatalogSources(ctx context.Context, sources []store.Vid
 	defer cancel()
 
 	results := make([]*CatalogSource, len(sources))
-	sem := make(chan struct{}, c.concurrency)
+	sem := make(chan struct{}, c.getConcurrency())
 	var wg sync.WaitGroup
 
 	for i, src := range sources {

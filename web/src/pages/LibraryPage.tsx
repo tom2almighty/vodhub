@@ -160,9 +160,9 @@ export default function LibraryPage() {
                   size="sm"
                   className="mt-4 gap-1"
                   nativeButton={false}
-                  render={<Link to="/sources" />}
+                  render={<Link to="/admin" />}
                 >
-                  前往视频源管理
+                  前往管理后台
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </Button>
               )}

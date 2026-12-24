@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PosterImage } from '@/components/media/PosterImage';
-import { SourceFilter } from '@/components/SourcePickerSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -193,7 +192,6 @@ export function SearchDialog() {
               <X className="h-3.5 w-3.5" />
             </Button>
           )}
-          <SourceFilter compact />
           <Button
             type="button"
             variant="ghost"
@@ -320,7 +318,7 @@ export function SearchDialog() {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {stream.status === 'done' && stream.total === 0
-                      ? '请在右上角“源”中启用至少一个视频源'
+                      ? '请联系管理员在后台启用至少一个视频源'
                       : '换个关键词试试'}
                   </p>
                 </div>

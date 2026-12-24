@@ -4,7 +4,7 @@ This file provides guidance when working with code in this repository.
 
 ## Project
 
-vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built with a Go standard-library backend (`cmd/vodhub`, `internal/`) and an embedded React + Vite + Tailwind CSS v4 + Shadcn (`base-nova`) frontend (`web/`). Video source configurations are persisted in `DATA_DIR/sources.json`, while watch history, search history, and temporary per-source toggles stay isolated per browser in `localStorage`. User-facing copy and error messages are Simplified Chinese.
+vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built with a Go standard-library backend (`cmd/vodhub`, `internal/`) and an embedded React + Vite + Tailwind CSS v4 + Shadcn (`base-nova`) frontend (`web/`). Video sources (`DATA_DIR/sources.json`) and hot-reloadable runtime settings & playlists (`DATA_DIR/settings.json`) are persisted atomically on disk, while watch history and search history stay isolated per browser in `localStorage`. User-facing copy and error messages are Simplified Chinese.
 
 ## Commands
 
@@ -28,20 +28,21 @@ vodhub is a single-binary self-hosted Mac CMS (苹果CMS) video aggregator built
 
 ## Architecture
 
-- `cmd/vodhub/main.go` — entrypoint, `log/slog` JSON logger, source store bootstrap, graceful HTTP shutdown.
-- `internal/config/` — environment and optional `.env` loader.
-- `internal/auth/` — HMAC-SHA256 tokens, dual-role password auth (`ADMIN_PASSWORD` → `admin`, optional `ACCESS_PASSWORD` → `viewer`), IP login rate limiter.
-- `internal/store/` — thread-safe atomic JSON persistence (`DATA_DIR/sources.json`), versioned `vodhub` v1 schema with automatic legacy migration, external source parser (`vodhub` v1 / ordered `api_site` / generic array / Base58), subscription management, and merge strategies.
-- `internal/cms/` — native Go MacCMS client (concurrent streaming search, relevance scoring/filtering, `vod_play_url` parsing, persistent `DATA_DIR/catalog-cache.json` + cached `?ac=list` / `?ac=videolist` two-level catalog grouping for `all`/`movie`/`tv`/`show`/`short`, per-source optional `UPSTREAM_PROXY` for API metadata only, and real/fake-search probing).
-- `internal/douban/` — Douban recommendations & category proxy with bounded singleflight TTL cache.
-- `internal/shortdrama/` — Hongguo public short-drama ranking & category discovery parser (`_ROUTER_DATA` / `mergeLoaderData` / SSR `<article>` fallback) with bounded singleflight TTL cache, optional proxy fallback, and cover URL normalization.
-- `internal/proxy/` — image proxy with host allowlist, DNS-resolved private/loopback/metadata IP blocking, redirect re-validation, and 8 MB body cap.
+- `cmd/vodhub/main.go` — entrypoint, `log/slog` JSON logger, source & settings store bootstrap, graceful HTTP shutdown.
+- `internal/config/` — minimal bootstrap/security env loader (`PORT`, `DATA_DIR`, `ADMIN_PASSWORD`, `AUTH_SECRET`, `AUTH_TOKEN_TTL`, `SOURCES_URL`, `SOURCES_JSON`).
+- `internal/auth/` — HMAC-SHA256 tokens, dual-role password auth (`ADMIN_PASSWORD` → `admin`, hot-reloadable viewer password → `viewer`), IP login rate limiter.
+- `internal/store/` — atomic JSON persistence for video sources/subscriptions (`sources.json`) and runtime settings & playlists (`settings.json`).
+- `internal/cms/` — native Go MacCMS client (hot-reloadable concurrency/timeout/proxy, concurrent streaming search, relevance scoring/filtering, `ParseDirectPlayLines` keeping only HLS/MP4 direct streams for Video.js 10, persistent `catalog-cache.json`, source-native `?ac=list` grouping with zero noise/keyword filtering, and real/fake-search probing).
+- `internal/douban/` — domestic homepage recommendations (`华语` / `国产剧` / `国内`), category proxy, official `subject_collection` rankings, and `celebrity/{id}/works` director playlists (filtering unreleased entries and optional `roleFilter`) with bounded singleflight TTL cache.
+- `internal/shortdrama/` — Hongguo public short-drama ranking & category discovery parser with bounded singleflight TTL cache and hot-reloadable proxy client.
+- `internal/proxy/` — image proxy with hot-reloadable extra host allowlist (always preserving `doubanio.com` / `douban.com`), DNS-resolved IP blocking, redirect re-validation, and 8 MB cap.
 - `internal/server/` — Go 1.22+ `http.ServeMux` routing, role middleware, structured JSON logs, unified `{ code, message }` error envelope, gzip compression (excluding `/api/search-stream` and `/api/image`), and `embed.FS` SPA fallback.
-- `web/` — `embed.go` + Vite/React SPA (`src/pages/`, `src/components/`, `src/hooks/`, `src/lib/`).
+- `web/` — `embed.go` + Vite/React SPA (`src/pages/AdminPage.tsx`, `src/pages/PlaylistsPage.tsx`, `src/components/admin/`, `src/hooks/`, `src/lib/`).
 
 ## Key Invariants
 
-- **Dual roles**: `ADMIN_PASSWORD` grants `admin` access (`/sources` & `/api/admin/*`); optional `ACCESS_PASSWORD` grants `viewer` access (temporary browser-local source overrides only, `/api/admin/*` returns `403`).
-- **Browser-local user data**: Watch history, search history, and temporary source overrides live in each browser's `localStorage` so shared viewer sessions never mix.
-- **API-only proxy**: `UPSTREAM_PROXY` + per-source `proxy` only proxy MacCMS JSON API calls; video streams always play directly from the browser.
+- **Dual roles, admin-only source config**: `ADMIN_PASSWORD` grants `admin` access (`/admin` & `/api/admin/*`); the hot-reloadable viewer password grants read-only `viewer` access with no client-side source overrides.
+- **Direct streams only**: `ParseDirectPlayLines` keeps only HLS/MP4/WebM direct media URLs and discards `/share/` and HTML wrapper iframe pages.
+- **Browser-local user data**: Watch history and search history live in each browser's `localStorage`.
+- **API-only proxy**: Upstream API proxy only proxies MacCMS JSON API calls (and optional Hongguo fallback); video streams always play directly from the browser.
 - **Shadcn / Base UI**: `web/components.json` uses `style: "base-nova"`. Put `isolate z-50` on Base UI `Positioner`, not `Popup`.
